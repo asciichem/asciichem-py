@@ -193,8 +193,37 @@ def write_molfile(molecule: Molecule, name: str = "") -> str:
         a.x2 is not None and a.y2 is not None for a in model_atoms
     )
 
+    # The stereo construction (chemomer#159's writer-class fix): a
+    # chiral drawing in layout mode claims its wedges through the
+    # construction - the fitted hands (TH1 up, TH2 down) over the
+    # drawn geometry, flipped when the drawn triangle deviates from
+    # the canonical one (the deviation evaluation is geometry-exact,
+    # so authored drawings claim correctly too). A pure-laid drawing
+    # also REPLACES its coordinates with the chemomer synthesis's
+    # oracle-anchored geometry (the string-order axis, each marked
+    # centre's heavy ligands in a trigonal triangle) - the flat wedge
+    # rule on an arbitrary layout drew the enantiomer on the whole
+    # PubChem-anchored stereo tranche. The construction coordinates
+    # emit verbatim (already in the molfile convention), which keeps
+    # write∘parse∘write a byte fixed point: the re-parsed drawing
+    # re-claims through the same construction over the same geometry.
+    chiral = any(a.chirality in ("TH1", "TH2") for a in model_atoms)
+    construction = layout_aligned and chiral
+    construction_positions = None
+    if construction and pure_laid:
+        construction_positions = _synthesize_stereo_positions(
+            atoms, edges, base_atoms
+        )
+        coords[:base_atoms] = construction_positions[:base_atoms]
+    elif construction:
+        construction_positions = list(coords)
+
     wedges: dict[int, tuple[int, int, int]] = {}
-    if pure_laid or all_authored:
+    if construction_positions is not None:
+        wedges = _construction_wedges(
+            atoms, edges, construction_positions, base_atoms
+        )
+    elif pure_laid or all_authored:
         from .layout import LayoutBond, LayoutGraph, Point
 
         graph_view = LayoutGraph(
@@ -237,9 +266,10 @@ def write_molfile(molecule: Molecule, name: str = "") -> str:
     for index, atom in enumerate(atoms):
         x, y = coords[index]
         # Pure-laid drawings speak SVG orientation; the molfile drawing
-        # convention is y rising (the flip is pure-laid only, and -0
-        # normalizes to 0).
-        flipped = -y if pure_laid else y
+        # convention is y rising (the flip is pure-laid only — the
+        # construction coordinates already speak the molfile
+        # convention — and -0 normalizes to 0).
+        flipped = -y if (pure_laid and construction_positions is None) else y
         y = 0.0 if flipped == 0 else flipped
         z = atom.z2 or 0.0
         # The parity field rides every atom line (0 when achiral) and
@@ -273,6 +303,116 @@ def write_molfile(molecule: Molecule, name: str = "") -> str:
     lines.append(_property_line("M  ISO", isotopes))
     lines.append("M  END")
     return "\n".join(l for l in lines if l is not None) + "\n"
+
+
+_SCALE = 60.0
+_SLOTS = (90.0, 210.0, 330.0)
+
+
+def _synthesize_stereo_positions(atoms, edges, base_atoms):
+    """The stereo construction's positions (the chemomer synthesis's
+    oracle-anchored convention, chemomer#159): the string-order axis,
+    then each marked centre's heavy ligands in a trigonal triangle. A
+    ligand another centre's triangle placed - or a marked centre
+    itself (ring-adjacent centres bond each other) - is never moved."""
+    positions = [(index * _SCALE, 0.0) for index in range(len(atoms))]
+    chiral = [index for index in range(base_atoms)
+              if atoms[index].chirality in ("TH1", "TH2")]
+    placed: set[int] = set()
+    for center in chiral:
+        neighbors = [e.to if e.from_ == center else e.from_
+                     for e in edges if center in (e.from_, e.to)]
+        if len(neighbors) < 2:
+            continue
+        for slot, neighbor in enumerate(neighbors[:3]):
+            if neighbor in chiral or neighbor in placed:
+                continue
+            radians = math.radians(_SLOTS[slot])
+            positions[neighbor] = (positions[center][0] + _SCALE * math.cos(radians),
+                                   _SCALE * math.sin(radians))
+            placed.add(neighbor)
+    return positions
+
+
+def _construction_atom_parity(positions, edges, wedge_index, ligands, code):
+    """The 3D parity lift (the chemomer canonical/stereo atom_parity):
+    the heavy ligands lift to normalized 3D - the wedge bond's target
+    carries z = +/- its drawn length - the implicit hydrogen closes the
+    tetrahedron at -(sum), and the bit is the triple product's sign
+    (negative = odd), inverted once because the H was appended last.
+    None for degenerate geometry."""
+    wedge = edges[wedge_index]
+    cx, cy = positions[wedge.from_]
+    sign = -1.0 if code == 1 else 1.0
+    coord = []
+    for atom in ligands[:3]:
+        x, y = positions[atom]
+        dx, dy = x - cx, y - cy
+        length = math.sqrt(dx * dx + dy * dy)
+        if length < 1e-9:
+            return None
+        z = sign * length if atom == wedge.to else 0.0
+        coord.append((dx / length, dy / length, z / length))
+    hydrogen = tuple(-sum(coord[slot][axis] for slot in range(3))
+                     for axis in range(3))
+    v1 = tuple(coord[1][axis] - coord[0][axis] for axis in range(3))
+    v2 = tuple(coord[2][axis] - coord[0][axis] for axis in range(3))
+    v3 = tuple(hydrogen[axis] - coord[0][axis] for axis in range(3))
+    cross = (v1[1] * v2[2] - v1[2] * v2[1],
+             v1[2] * v2[0] - v1[0] * v2[2],
+             v1[0] * v2[1] - v1[1] * v2[0])
+    triple = sum(cross[axis] * v3[axis] for axis in range(3))
+    if abs(triple) < 1e-12:
+        return None
+    return (1 if triple < 0.0 else 0) ^ 1
+
+
+def _construction_wedges(atoms, edges, positions, base_atoms):
+    """The construction's wedge claims: one per chiral atom on its
+    first bond to a LATER atom, oriented centre-first, TH1 up / TH2
+    down - flipped when the drawn triangle deviates from the canonical
+    one (both deviation evaluations read the same provisional code, so
+    the difference is purely geometric). A centre whose ligand set
+    cannot complete a tetrahedron is not drawable - the laid path
+    declines."""
+    wedges: dict[int, tuple[int, int, int]] = {}
+    chiral = [index for index in range(base_atoms)
+              if atoms[index].chirality in ("TH1", "TH2")]
+    for center in chiral:
+        neighbors = [e.to if e.from_ == center else e.from_
+                     for e in edges if center in (e.from_, e.to)]
+        stated_h = bool(atoms[center].hydrogens)
+        if len(set(neighbors)) != len(neighbors) or \
+                len(neighbors) + int(stated_h) != 4:
+            continue
+        bonds = [(index, e.to if e.from_ == center else e.from_)
+                 for index, e in enumerate(edges)
+                 if center in (e.from_, e.to)]
+        wedge = next(((index, n) for index, n in bonds if n > center), None)
+        if wedge is None:
+            continue
+        wedge_index = wedge[0]
+        if edges[wedge_index].from_ != center:
+            other = edges[wedge_index].from_
+            edges[wedge_index].from_ = center
+            edges[wedge_index].to = other
+        scratch = list(positions)
+        cx = positions[center][0]
+        for slot, neighbor in enumerate(neighbors[:3]):
+            radians = math.radians(_SLOTS[slot])
+            scratch[neighbor] = (cx + _SCALE * math.cos(radians),
+                                 _SCALE * math.sin(radians))
+        canonical = _construction_atom_parity(scratch, edges, wedge_index,
+                                              neighbors, 1)
+        actual = _construction_atom_parity(positions, edges, wedge_index,
+                                           neighbors, 1)
+        fitted = 1 if atoms[center].chirality == "TH1" else 6
+        deviates = (canonical is not None and actual is not None
+                    and canonical != actual)
+        if deviates:
+            fitted = 6 if fitted == 1 else 1
+        wedges[wedge_index] = (center, edges[wedge_index].to, fitted)
+    return wedges
 
 
 def _charge_value(charge: str) -> int:
