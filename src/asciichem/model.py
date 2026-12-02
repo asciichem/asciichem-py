@@ -64,6 +64,15 @@ class Atom:
     x_fract: Optional[float] = None
     y_fract: Optional[float] = None
     z_fract: Optional[float] = None
+    # The atom's heavy ligands in the chirality marks' REFERENCE order
+    # - the SMILES semantic order (previous atom, ring digits in
+    # order, branches in order, continuation), as atom indices. Set
+    # by the SMILES parser at marked centres only; every other path
+    # leaves it None (the identity convention: the chirality speaks
+    # the model's own creation order). The stereo writers fold the
+    # reordering parity against the bond order from it. Parse-side
+    # convention carrier, not wire state.
+    ligand_order: Optional[list] = None
 
     def diagnostic_label(self) -> str:
         """Human-readable label for linter diagnostics ("Atom(C)")."""
