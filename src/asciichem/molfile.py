@@ -406,13 +406,45 @@ def _construction_wedges(atoms, edges, positions, base_atoms):
                                               neighbors, 1)
         actual = _construction_atom_parity(positions, edges, wedge_index,
                                            neighbors, 1)
-        fitted = 1 if atoms[center].chirality == "TH1" else 6
+        # The marks are defined over the SMILES semantic ligand order
+        # (Atom.ligand_order, set by the SMILES parser at marked
+        # centres); the recipe's slots and the perception's
+        # composition run in bond order. The reordering's parity
+        # flips the hand the mark asks for exactly when a ring bond
+        # closed late - fold it into the code with the geometric
+        # deviation (the chemomer#159 ring-closure class).
         deviates = (canonical is not None and actual is not None
                     and canonical != actual)
-        if deviates:
+        order_delta = _order_delta_for(atoms[center], neighbors)
+        flip = deviates != (order_delta == 1)
+        fitted = 1 if atoms[center].chirality == "TH1" else 6
+        if flip:
             fitted = 6 if fitted == 1 else 1
         wedges[wedge_index] = (center, edges[wedge_index].to, fitted)
     return wedges
+
+
+def _order_delta_for(atom, neighbors):
+    """The permutation parity between the centre's semantic ligand
+    order (Atom.ligand_order) and the bond order the construction
+    realizes; 0 when the model carries no semantic order (every
+    non-SMILES path - the identity convention) or the two orders
+    agree."""
+    semantic = atom.ligand_order
+    if not semantic:
+        return 0
+    positions = []
+    for ligand in neighbors:
+        if ligand not in semantic:
+            return 0
+        positions.append(semantic.index(ligand))
+    inversions = sum(
+        1
+        for i in range(len(positions))
+        for later in positions[i + 1:]
+        if positions[i] > later
+    )
+    return inversions % 2
 
 
 def _charge_value(charge: str) -> int:

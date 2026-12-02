@@ -34,6 +34,12 @@ class SmilesParser:
         self.parent: int | None = None
         self.pending_kind: str | None = None
         self.pending_shape: str | None = None
+        # Each atom's heavy ligands in SMILES semantic order (previous
+        # atom, ring digits in order, branches in order, continuation).
+        # Ring openings record the slot they opened at; the closure
+        # inserts the partner there.
+        self.ligand_orders: dict[int, list[int]] = {}
+        self.pending_ring_slots: dict[str, tuple[int, int]] = {}
 
     def parse(self) -> Formula:
         molecules = [self.component()]
@@ -56,6 +62,8 @@ class SmilesParser:
         self.pending_kind = None
         self.pending_direction = None
         self.pending_shape = None
+        self.ligand_orders = {}
+        self.pending_ring_slots = {}
 
         self.chain()
 
@@ -63,6 +71,16 @@ class SmilesParser:
             digits = ", ".join(sorted(self.open_rings))
             raise ParseError(
                 f"unclosed ring bond digit(s): {digits} in {self.s!r}")
+
+        # The chirality marks are defined over the SMILES semantic
+        # ligand order; the model's bond list cannot carry a
+        # per-centre order, so marked centres carry it explicitly
+        # (Atom.ligand_order) and the stereo writers fold the
+        # reordering parity against the bond order from it.
+        for index, order in self.ligand_orders.items():
+            atom = self.atoms[index]
+            if atom.chirality:
+                atom.ligand_order = order
 
         edges = [
             Edge(a, b, entry[0], self.edge_directions.get((min(a, b), max(a, b))), entry[2])
@@ -126,8 +144,19 @@ class SmilesParser:
                     f"bonded ring closures ({kind}) are not representable "
                     "in the model's ring-closure form")
             self._add_edge(opener, self.parent, kind, shape="ring")
+            # The closing digit sits in its own token (append); the
+            # opening digit sat in the opener's - insert the partner
+            # at the recorded slot.
+            self.ligand_orders.setdefault(self.parent, []).append(opener)
+            opened = self.pending_ring_slots.pop(digit, None)
+            if opened is not None:
+                open_atom, slot = opened
+                order = self.ligand_orders.setdefault(open_atom, [])
+                order.insert(min(slot, len(order)), self.parent)
         else:
             self.open_rings[digit] = self.parent
+            slot = len(self.ligand_orders.setdefault(self.parent, []))
+            self.pending_ring_slots[digit] = (self.parent, slot)
 
     def atom_token(self):
         atom = self.read_atom()
@@ -139,6 +168,8 @@ class SmilesParser:
                            shape=self.pending_shape or "chain")
             if self.pending_direction:
                 self.edge_directions[tuple(sorted((self.parent, index)))] = self.pending_direction
+            self.ligand_orders.setdefault(index, []).append(self.parent)
+            self.ligand_orders.setdefault(self.parent, []).append(index)
         self.parent = index
         self.pending_kind = None
         self.pending_direction = None
