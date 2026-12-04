@@ -8,7 +8,8 @@ fallback.
 
     from asciichem.inchi import RdkitEngine, set_engine
     set_engine(RdkitEngine())
-    identity_for(molecule)     # Identity(inchi=..., inchikey=...)
+    identity_for(molecule)              # Identity(inchi=..., inchikey=...)
+    identity_of_molfile_for(molfile)    # the molfile leg: a written molfile
 """
 from __future__ import annotations
 
@@ -57,22 +58,36 @@ def identity_for(molecule: Molecule, engine=None) -> Identity:
     return chosen.identity(molecule)
 
 
+def identity_of_molfile_for(molfile: str, engine=None) -> Identity:
+    """The identity of a WRITTEN molfile - the molfile leg of the pipe.
+
+    The conformance truth gate reads a runtime's own written bytes
+    through this (asciichem-tests#54): a writer's stereo hand lives or
+    dies on what the engine reads back, never on the bytes alone."""
+    chosen = engine if engine is not None else _engine
+    if chosen is None:
+        raise EngineMissingError(f"no InChI engine configured - {INSTALL_GUIDE}")
+    return chosen.identity_of_molfile(molfile)
+
+
 class RdkitEngine:
     """Engine over RDKit's InChI support (asciichem[inchi] extra).
     Pipe: molecule -> molfile -> rdkit -> standard InChI/InChIKey."""
 
     def identity(self, molecule: Molecule) -> Identity:
+        from .molfile import write_molfile
+
+        return self.identity_of_molfile(write_molfile(molecule))
+
+    def identity_of_molfile(self, molfile: str) -> Identity:
         try:
             from rdkit import Chem
         except ImportError as e:
             raise EngineMissingError(f"rdkit is not installed - {INSTALL_GUIDE}") from e
 
-        from .molfile import write_molfile
-
-        molblock = write_molfile(molecule)
-        mol = Chem.MolFromMolBlock(self._rdkit_dialect(molblock), sanitize=True, removeHs=False)
+        mol = Chem.MolFromMolBlock(self._rdkit_dialect(molfile), sanitize=True, removeHs=False)
         if mol is None:
-            raise AsciiChemError("rdkit could not parse the molfile for this molecule")
+            raise AsciiChemError("rdkit could not parse the molfile")
         inchi = Chem.MolToInchi(mol)
         inchikey = Chem.MolToInchiKey(mol)
         return Identity(inchi=inchi, inchikey=inchikey or None)
