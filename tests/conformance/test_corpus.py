@@ -283,3 +283,22 @@ def molfile_write_fixtures():
 def test_molfile_write_golden(case):
     molecule = parse_smiles(case["smiles"]).nodes[0]
     assert write_molfile(molecule, "") == case["writtenMolfile"]
+
+
+# The write family's truth column (asciichem-tests#56): the identity of
+# this runtime's OWN written molfile must be the recorded truth of the
+# row's SMILES. The byte pin alone is self-referential — a writer could
+# flip a stereocentre's hand and stay green against a golden recorded
+# from itself; this row reads the hand back. Engine-postured like the
+# smiles identity: without rdkit the row skips and reports.
+@pytest.mark.parametrize("case", molfile_write_fixtures(), ids=lambda c: c["id"])
+def test_molfile_write_truth(case):
+    from asciichem.inchi import EngineMissingError, RdkitEngine, identity_of_molfile_for
+
+    molecule = parse_smiles(case["smiles"]).nodes[0]
+    written = write_molfile(molecule, "")
+    try:
+        identity = identity_of_molfile_for(written, RdkitEngine())
+    except EngineMissingError:
+        pytest.skip("no identity engine configured")
+    assert identity.inchi == case["inchi"], case["id"]
