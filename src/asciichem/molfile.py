@@ -367,6 +367,42 @@ def _construction_atom_parity(positions, edges, wedge_index, ligands, code):
     return (1 if triple < 0.0 else 0) ^ 1
 
 
+def _construction_four_ligand_parity(positions, wedge, code, atom, neighbors):
+    """The four-heavy-ligand lift: the reference-ordered triple product
+    over the drawn coordinates. The wedge target lifts by the drawn
+    code's sign (1 = -z, 6 = +z, the construction's own convention);
+    the other three stay in-plane. True when the realized bit is
+    positive - TH1's requirement over the SMILES reference order
+    (Atom.ligand_order, bond order as the fallback). None for
+    degenerate geometry or an order that misses the drawn ligands."""
+    order = list(atom.ligand_order) if atom.ligand_order else list(neighbors)
+    if len(order) != 4 or any(index not in neighbors for index in order):
+        return None
+    cx, cy = positions[wedge.from_]
+    coords = []
+    for atom_index in order:
+        x, y = positions[atom_index]
+        dx, dy = x - cx, y - cy
+        length = math.sqrt(dx * dx + dy * dy)
+        if length < 1e-9:
+            return None
+        if atom_index == wedge.to:
+            z = -length if code == 1 else length
+        else:
+            z = 0.0
+        coords.append((dx / length, dy / length, z / length))
+    v1 = tuple(coords[1][axis] - coords[0][axis] for axis in range(3))
+    v2 = tuple(coords[2][axis] - coords[0][axis] for axis in range(3))
+    v3 = tuple(coords[3][axis] - coords[0][axis] for axis in range(3))
+    cross = (v1[1] * v2[2] - v1[2] * v2[1],
+             v1[2] * v2[0] - v1[0] * v2[2],
+             v1[0] * v2[1] - v1[1] * v2[0])
+    triple = sum(cross[axis] * v3[axis] for axis in range(3))
+    if abs(triple) < 1e-12:
+        return None
+    return triple > 0.0
+
+
 def _construction_wedges(atoms, edges, positions, base_atoms):
     """The construction's wedge claims: one per chiral atom on its
     first bond to a LATER atom, oriented centre-first, TH1 up / TH2
@@ -402,22 +438,36 @@ def _construction_wedges(atoms, edges, positions, base_atoms):
             radians = math.radians(_SLOTS[slot])
             scratch[neighbor] = (cx + _SCALE * math.cos(radians),
                                  _SCALE * math.sin(radians))
-        canonical = _construction_atom_parity(scratch, edges, wedge_index,
-                                              neighbors, 1)
-        actual = _construction_atom_parity(positions, edges, wedge_index,
-                                           neighbors, 1)
-        # The marks are defined over the SMILES semantic ligand order
-        # (Atom.ligand_order, set by the SMILES parser at marked
-        # centres); the recipe's slots and the perception's
-        # composition run in bond order. The reordering's parity
-        # flips the hand the mark asks for exactly when a ring bond
-        # closed late - fold it into the code with the geometric
-        # deviation (the chemomer#159 ring-closure class).
-        deviates = (canonical is not None and actual is not None
-                    and canonical != actual)
-        order_delta = _order_delta_for(atoms[center], neighbors)
-        flip = deviates != (order_delta == 1)
         fitted = 1 if atoms[center].chirality == "TH1" else 6
+        if stated_h:
+            canonical = _construction_atom_parity(scratch, edges, wedge_index,
+                                                  neighbors, 1)
+            actual = _construction_atom_parity(positions, edges, wedge_index,
+                                               neighbors, 1)
+            # The marks are defined over the SMILES semantic ligand order
+            # (Atom.ligand_order, set by the SMILES parser at marked
+            # centres); the recipe's slots and the perception's
+            # composition run in bond order. The reordering's parity
+            # flips the hand the mark asks for exactly when a ring bond
+            # closed late - fold it into the code with the geometric
+            # deviation (the chemomer#159 ring-closure class).
+            deviates = (canonical is not None and actual is not None
+                        and canonical != actual)
+            order_delta = _order_delta_for(atoms[center], neighbors)
+            flip = deviates != (order_delta == 1)
+        else:
+            # Four heavy ligands: the tetrahedron closes on the FOURTH
+            # REAL LIGAND, not on a phantom hydrogen - the H-closing
+            # lift describes a different tetrahedron and never detects
+            # the hand this class draws (the bromochlorofluoromethane
+            # golden class). The realized bit is the reference-ordered
+            # triple product over the drawn coordinates; the SMILES
+            # mark demands TH1 = positive.
+            realized = _construction_four_ligand_parity(
+                positions, edges[wedge_index], fitted,
+                atoms[center], neighbors)
+            flip = (realized is not None
+                    and realized != (fitted == 1))
         if flip:
             fitted = 6 if fitted == 1 else 1
         wedges[wedge_index] = (center, edges[wedge_index].to, fitted)
