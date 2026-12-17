@@ -23,6 +23,7 @@ from .model import (Adduct,Atom, Bond, Calculation, Crystal, ElectronConfigurati
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
                     STEREO_LETTER,
                     PHASE_SPELLINGS)
+from .math_plurimath import mathml_for_source
 
 _FORMATTERS = {}
 
@@ -157,6 +158,14 @@ def _electron_configuration(ec: ElectronConfiguration) -> str:
 
 @_formats(EmbeddedMath)
 def _embedded_math(em: EmbeddedMath) -> str:
+    # The reference embeds the Plurimath MathML verbatim here. With
+    # the plurimath math extra installed the engine renders it
+    # byte-identically; without it the mathml formatter's degraded
+    # <mtext> fragment renders (the corpus's referenceRender rows
+    # skip - the documented degradation, not a silent drop).
+    mml = mathml_for_source(em.source)
+    if mml is not None:
+        return mml
     from . import mathml
     return mathml.render_fragment(em)
 

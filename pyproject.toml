@@ -27,6 +27,10 @@ inchi = ["rdkit>=2023"]
 # package carries the RInChI surface (derive/decode); the family
 # landed in chemomer 1.1.0.0.
 rinchi = ["chemomer>=1.1"]
+# Embedded math (TODO.v2 17): the Plurimath family's Python facade
+# renders AsciiMath -> MathML/LaTeX; the same optional-extra posture
+# as the InChI engine.
+math = ["plurimath>=0.1"]
 
 [project.scripts]
 asciichem = "asciichem.cli:main"
