@@ -8,9 +8,17 @@ from pathlib import Path
 import pytest
 
 from asciichem import ParseError, parse_text
+from asciichem.math_plurimath import plurimath_available, register_plurimath_math
 from asciichem.svg import render_structural_svg
 from asciichem.text import render
 from asciichem.wire import to_wire
+
+# The math posture: with the plurimath math extra installed (the
+# `plurimath-posture` CI job) the referenceRender rows go live;
+# without it they skip by contract — the documented degradation.
+MATH_POSTURE = plurimath_available()
+if MATH_POSTURE:
+    register_plurimath_math()
 
 CORPUS = Path(os.environ.get("ASCIICHEM_CORPUS",
                              Path.cwd().parent / "asciichem-tests"))
@@ -204,10 +212,17 @@ def test_molfile_ingestion(case):
 # L2: MathML golden parity - exact-string comparison against the
 # reference implementation's output (single-contract rule).
 def mathml_fixtures():
+    # referenceRender rows embed the reference's math-engine output
+    # (Plurimath). The math-less posture skips them by contract
+    # (corpus schema: "the skip is the documented degradation, not a
+    # silent drop"); with the plurimath math extra installed the
+    # engine renders embedded math byte-identically and the rows go
+    # live — the same two-posture shape as the identity cases.
     return [
         c
         for c in fixtures()
-        if isinstance(c.get("mathml"), str) and not c.get("referenceRender")
+        if isinstance(c.get("mathml"), str)
+        and (not c.get("referenceRender") or MATH_POSTURE)
     ]
 
 
@@ -218,14 +233,11 @@ def test_l2_mathml_golden(case):
 
 
 def _render_golden_fixtures(field):
-    # referenceRender rows embed the reference's math-engine output
-    # (Plurimath); this implementation degrades embedded math by
-    # contract (corpus schema: "the skip is the documented
-    # degradation, not a silent drop").
     return [
         c
         for c in fixtures()
-        if isinstance(c.get(field), str) and not c.get("referenceRender")
+        if isinstance(c.get(field), str)
+        and (not c.get("referenceRender") or MATH_POSTURE)
     ]
 
 

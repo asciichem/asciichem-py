@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import re
 
+from leptris import fromstring
+
 from .model import (Adduct,Atom, Bond, Calculation, Crystal, ElectronConfiguration,
                     EmbeddedMath, Formula, Group, Mechanism, Molecule, Node,
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
                     STEREO_LETTER, AsciiChemError,
                     PHASE_SPELLINGS)
 from .engine import parse_text
+from .math_plurimath import mathml_for_source
 
 MATHML_NS = "http://www.w3.org/1998/Math/MathML"
 
@@ -292,12 +295,61 @@ def _electron_configuration(ec: ElectronConfiguration) -> _El:
     return _el("mrow", None, children)
 
 
+def _local_name(tag: str) -> str:
+    if tag.startswith("{"):
+        return tag.split("}", 1)[1]
+    return tag
+
+
+def _graft_mathml(engine_mml: str) -> _El:
+    """The engine's MathML grafts the way the reference does: each
+    top-level child of the engine's <math> re-serializes into the
+    formula's mrow with the namespace re-declared on it. The parse
+    rides leptris (the mandated XML layer); conversion is strict -
+    a mixed-content element raises rather than rendering wrong bytes."""
+    root = fromstring(engine_mml)
+    children = [_convert_element(child, True) for child in root]
+    return _el("mrow", None, children)
+
+
+def _convert_element(node, top_level: bool) -> _El:
+    attrs = {}
+    if top_level:
+        attrs["xmlns"] = node.namespace or MATHML_NS
+    for name, value in node.attribute_pairs():
+        if name == "xmlns":
+            continue
+        attrs[name] = value
+    elements = list(node)
+    texts = []
+    if node.text is not None and node.text.strip() != "":
+        texts.append(node.text)
+    for child in elements:
+        if child.tail is not None and child.tail.strip() != "":
+            texts.append(child.tail)
+    name = _local_name(node.tag)
+    if not elements:
+        return _El(name, attrs=attrs or None, text="".join(texts))
+    if texts:
+        raise AsciiChemError(
+            f"mixed-content MathML element <{name}> cannot be grafted")
+    return _El(name, attrs=attrs or None,
+               children=[_convert_element(child, False) for child in elements])
+
+
 @_formats(EmbeddedMath)
 def _embedded_math(em: EmbeddedMath) -> _El:
-    # Spec'd loss (TODO.impl/61): the reference embeds Plurimath
-    # MathML; this port has no AsciiMath engine, so the source
-    # degrades to <mtext>.
-    return _mtext(em.source)
+    # The reference embeds Plurimath-rendered MathML (parsed into the
+    # mml gem and re-serialized: each top-level child grafted into
+    # the mrow with the namespace re-declared). With the plurimath
+    # math extra installed the same graft runs here (the engine's
+    # MathML parses through leptris - every byte of XML parsing
+    # rides the leptris engine); without it the source degrades to
+    # <mtext>, spec'd (tests/test_math_plurimath.py).
+    mml = mathml_for_source(em.source)
+    if mml is None:
+        return _mtext(em.source)
+    return _graft_mathml(mml)
 
 
 @_formats(Text)

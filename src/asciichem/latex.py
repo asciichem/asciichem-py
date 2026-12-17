@@ -26,6 +26,7 @@ from .model import (Adduct,Atom, Bond, Calculation, Crystal, ElectronConfigurati
                     EmbeddedMath, Formula, Group, Mechanism, Molecule, Node,
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
                     STEREO_LETTER)
+from .math_plurimath import latex_for_source
 
 _FORMATTERS = {}
 
@@ -212,11 +213,13 @@ def _electron_configuration(ec: ElectronConfiguration) -> str:
 
 @_formats(EmbeddedMath)
 def _embedded_math(em: EmbeddedMath) -> str:
-    # The reference delegates to Plurimath's to_latex; this package
-    # carries no math-to-LaTeX converter, so the ASCII math source
-    # rides inside $...$ verbatim (math-mode compatible for the
-    # common cases - a documented deviation).
-    return "$" + em.source + "$"
+    # The reference renders `$#{formula.to_latex}$` (Plurimath LaTeX,
+    # braced subscripts). With the plurimath math extra installed the
+    # engine matches byte-for-byte; without it the raw source renders
+    # inside `$...$` (math-mode compatible for the common cases - a
+    # documented deviation).
+    latex = latex_for_source(em.source)
+    return "$" + (latex if latex is not None else em.source) + "$"
 
 
 @_formats(Text)

@@ -56,6 +56,20 @@ Sources self-register (PubChem, OPSIN, CAS Common Chemistry — CC BY-NC
 transport is injectable for offline runs, the TTL cache lives in the
 user cache dir, and one dead endpoint never poisons the fan-out.
 
+### Embedded math (Plurimath)
+
+Embedded math (`` `K_c = 1` ``) is likewise an optional extra — install
+the Plurimath family's Python facade alongside to render it
+byte-identically with the reference (MathML, LaTeX; the
+`plurimath-posture` CI job runs the corpus suite with the math goldens
+live; the default install keeps the math-less posture, where the
+source degrades):
+
+```python
+from asciichem.math_plurimath import register_plurimath_math
+register_plurimath_math()   # pip install 'asciichem[math]'
+```
+
 ## Conformance claim
 
 Verified in CI against the [asciichem-tests](https://github.com/asciichem/asciichem-tests)
@@ -70,7 +84,7 @@ schemas (both cloned as siblings):
 | L3 | 100% — `@`/`@@` chirality, directional bonds; every stereo fixture |
 | SMILES | 100% — ingestion + deterministic emission, every `structure/smiles/*` fixture |
 | molfile | 100% — V2000 ingestion + emission, every `structure/molfile/*` fixture |
-| L2 (MathML goldens) | 100% — byte-identical against the corpus goldens |
+| L2 (MathML goldens) | 100% — byte-identical against the corpus goldens; embedded-math rows are `referenceRender` (they embed the reference's Plurimath output): the `plurimath-posture` CI job installs `plurimath` and renders them live through it, while the default math-less posture skips them — a posture, not a failure |
 | linter | 100% — every engine-independent case plus this run's engine posture (suite 0.11.0); CI runs both postures (no-engine and rdkit) |
 | resolver | 100% — recorded-source replay, provenance, TTL caching, per-source failure isolation (suite 0.11.0) |
 | citation | 100% — byte-identical dataset bibitem goldens, emitted through leptris (suite 0.11.0) |

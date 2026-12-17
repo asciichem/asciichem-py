@@ -54,3 +54,24 @@ jobs:
       - run: pip install -e ".[dev,inchi,rinchi]"
       - run: python -m pytest -q
 
+  # Embedded math through the Plurimath family: the default job runs
+  # the math-less posture (embedded math degrades; the corpus's
+  # referenceRender rows skip - the documented degradation, not a
+  # silent drop). This job installs the math extra and the
+  # referenceRender rows go live: embedded math renders
+  # byte-identically with the reference (MathML, HTML, LaTeX).
+  plurimath-posture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone conformance corpus (asciichem-tests)
+        run: git clone --depth 1 --branch "$CORPUS_REF" https://github.com/asciichem/asciichem-tests.git ../asciichem-tests
+      - name: Clone model schemas (asciichem-model)
+        run: git clone --depth 1 --branch "$MODEL_REF" https://github.com/asciichem/asciichem-model.git ../asciichem-model
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the plurimath math extra (never saved - optional by contract)
+        run: pip install -e ".[dev,math]"
+      - run: python -m pytest -q
+
