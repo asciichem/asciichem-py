@@ -239,7 +239,15 @@ def test_emit_adds_exactly_one_newline():
 
 # -- identity (engine-scaled; the seam the corpus leaves to unit tests) ------
 
+def _engine_extra_installed():
+    import importlib.util
+    return (importlib.util.find_spec("rdkit") is not None
+            or importlib.util.find_spec("chemomer") is not None)
+
+
 def test_identity_without_engine_exits_5():
+    if _engine_extra_installed():
+        pytest.skip("an InChI engine extra is installed (inchi posture job)")
     from asciichem import inchi
     previous = inchi.get_engine()
     inchi.set_engine(None)
@@ -247,6 +255,20 @@ def test_identity_without_engine_exits_5():
         code, _, err = invoke("identity", "-i", "C-C-O")
         assert code == 5
         assert err.startswith("Identity error: ")
+    finally:
+        inchi.set_engine(previous)
+
+
+def test_identity_auto_uses_an_installed_engine():
+    if not _engine_extra_installed():
+        pytest.skip("no InChI engine extra installed")
+    from asciichem import inchi
+    previous = inchi.get_engine()
+    inchi.set_engine(None)
+    try:
+        code, out, _ = invoke("identity", "-i", "C-C-O")
+        assert code == 0
+        assert out.splitlines()[0].startswith("InChI=1S/C2H6O/")
     finally:
         inchi.set_engine(previous)
 

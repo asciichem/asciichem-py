@@ -53,6 +53,15 @@ def test_rdkit_engine_missing_extra_message(ethanol):
         RdkitEngine().identity(ethanol)
 
 
+def test_chemomer_engine_identity(ethanol):
+    pytest.importorskip("chemomer")
+    from asciichem.inchi import ChemomerEngine
+
+    identity = ChemomerEngine().identity(ethanol)
+    assert identity.inchi == "InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3"
+    assert identity.inchikey == "LFQSCWFLJHTTHZ-UHFFFAOYSA-N"
+
+
 def test_rdkit_identity_reads_the_recorded_stereo_identities():
     # The identity pipe's stereo gate: the molfile pipe (the converged
     # geometry-aware writer) through RDKit must derive the recorded
