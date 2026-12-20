@@ -398,14 +398,30 @@ def _cmd_validate(args, out, err) -> None:
 
 # -- identity ------------------------------------------------------------
 
+def _cli_engine(inchi):
+    """The CLI's engine: the registered one (None lets identity_for
+    pick _engine), else the first installed extra — RDKit
+    (asciichem[inchi]) then chemomer (asciichem[rinchi])."""
+    if inchi.get_engine() is not None:
+        return None
+    import importlib.util
+
+    if importlib.util.find_spec("rdkit") is not None:
+        return inchi.RdkitEngine()
+    if importlib.util.find_spec("chemomer") is not None:
+        return inchi.ChemomerEngine()
+    return None
+
+
 def _cmd_identity(args, out, err) -> None:
     from . import inchi
 
     if args.engine_bin is not None:
         raise _failure(
             5, "Identity error: ",
-            f"the Python engine derives identities in-process through "
-            f"rdkit; --engine-bin ({args.engine_bin}) is not supported")
+            f"the Python engine derives identities in-process "
+            f"(rdkit or chemomer); --engine-bin ({args.engine_bin}) "
+            f"is not supported")
     # The reference parses whatever read_source gives - no input means
     # the empty string, whose parse failure is an identity error (5).
     try:
@@ -422,7 +438,7 @@ def _cmd_identity(args, out, err) -> None:
             raise AsciiChemError(
                 f"identity derivation needs exactly one molecule, "
                 f"got {len(molecules)}")
-        derived = inchi.identity_for(molecules[0])
+        derived = inchi.identity_for(molecules[0], engine=_cli_engine(inchi))
     except AsciiChemError as exc:
         raise _failure(5, "Identity error: ", exc) from exc
     _emit(out, derived.inchi)

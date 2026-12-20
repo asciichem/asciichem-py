@@ -2,12 +2,13 @@
 
 The InChI algorithm is never reimplemented: engines wrap an InChI
 implementation — RDKit's (which uses the IUPAC library underneath)
-via the `asciichem[inchi]` extra here. Engines are opt-in: without
-one, derivation raises EngineMissingError with guidance; no silent
+via the `asciichem[inchi]` extra, or the native Rust chemomer engine
+via the `asciichem[rinchi]` extra. Engines are opt-in: without one,
+derivation raises EngineMissingError with guidance; no silent
 fallback.
 
     from asciichem.inchi import RdkitEngine, set_engine
-    set_engine(RdkitEngine())
+    set_engine(RdkitEngine())           # or ChemomerEngine()
     identity_for(molecule)              # Identity(inchi=..., inchikey=...)
     identity_of_molfile_for(molfile)    # the molfile leg: a written molfile
 """
@@ -17,9 +18,11 @@ from typing import Optional
 
 from .model import AsciiChemError, Molecule
 
-INSTALL_GUIDE = ("install the InChI engine extra (pip install "
-                 "'asciichem[inchi]') and register it via "
-                 "asciichem.inchi.set_engine(RdkitEngine())")
+INSTALL_GUIDE = ("install an InChI engine extra — pip install "
+                 "'asciichem[inchi]' (RDKit) or 'asciichem[rinchi]' "
+                 "(chemomer, precompiled wheels) — and register it via "
+                 "asciichem.inchi.set_engine(RdkitEngine()) or "
+                 "set_engine(ChemomerEngine())")
 
 
 class EngineMissingError(AsciiChemError):
@@ -109,3 +112,23 @@ class RdkitEngine:
                 line = line[:39] + "  0  0" + line[45:]
             out.append(line)
         return "\n".join(out)
+
+
+class ChemomerEngine:
+    """Engine over the chemomer package (the precompiled native Rust
+    InChI engine, pip install 'asciichem[rinchi]').
+    Pipe: molecule -> molfile -> chemomer -> standard InChI/InChIKey."""
+
+    def identity(self, molecule: Molecule) -> Identity:
+        from .molfile import write_molfile
+
+        return self.identity_of_molfile(write_molfile(molecule))
+
+    def identity_of_molfile(self, molfile: str) -> Identity:
+        try:
+            import chemomer
+        except ImportError as e:
+            raise EngineMissingError(f"chemomer is not installed - {INSTALL_GUIDE}") from e
+
+        inchi, inchikey = chemomer.from_molfile(molfile)
+        return Identity(inchi=inchi, inchikey=inchikey or None)
