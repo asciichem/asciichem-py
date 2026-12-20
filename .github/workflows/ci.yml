@@ -75,3 +75,26 @@ jobs:
         run: pip install -e ".[dev,math]"
       - run: python -m pytest -q
 
+  # The installed-wheel smoke: build the wheel, install it into a fresh
+  # virtualenv with its declared dependencies only, and drive the user
+  # path — the console script and the documented quickstart import.
+  wheel-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the wheel
+        run: |
+          python -m pip install --quiet build
+          python -m build --wheel
+      - name: Install the wheel in a fresh virtualenv and smoke it
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet dist/*.whl
+          "$RUNNER_TEMP/venv/bin/asciichem" version | grep -q "^asciichem "
+          test "$("$RUNNER_TEMP/venv/bin/asciichem" convert -i "H_2O" -t text)" = "H_2O"
+          "$RUNNER_TEMP/venv/bin/python" -c 'from asciichem import parse_text; from asciichem.text import render; assert render(parse_text("H_2O")) == "H_2O"'
+          echo "wheel smoke passed"
+
