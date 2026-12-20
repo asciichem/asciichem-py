@@ -43,13 +43,18 @@ back = from_model_json(to_model_json(formula))
 ```python
 from asciichem import linter, citation, identifiers
 from asciichem import resolver
-from asciichem.inchi import RdkitEngine, set_engine  # pip install 'asciichem[inchi]'
+from asciichem.inchi import RdkitEngine, ChemomerEngine, set_engine
+# either extra: 'asciichem[inchi]' (RDKit) or 'asciichem[rinchi]' (chemomer, precompiled wheels)
 
 linter.run(parse_text("H_2 + O_2 -> H_2O"))   # [error] Reaction is not balanced: O: 2 vs 1
 resolver.resolve(value="50-78-2", convention="cas")   # Substance with per-identifier provenance
 citation.to_xml(substance)                    # dataset-type Relaton bibitem (through leptris)
 identifiers.valid("cas", "50-78-2")           # offline CAS checksum validation
 ```
+
+The `asciichem identity -i ...` CLI picks an installed engine up
+automatically (RDKit first, else chemomer); in library code register
+one with `set_engine(RdkitEngine())` or `set_engine(ChemomerEngine())`.
 
 Sources self-register (PubChem, OPSIN, CAS Common Chemistry — CC BY-NC
 4.0, default-on per the maintainer decision of 2026-11-11); the
