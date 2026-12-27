@@ -13,12 +13,18 @@ env:
   MODEL_REF: v0.11.0
 
 jobs:
+  # 3.16-dev is the canary leg (#101): informational (continue-on-error),
+  # so the next Python's breakages surface before a release.
   test:
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.python == '3.16-dev' }}
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.10", "3.12"]
+        # Every Python line `requires-python >= 3.10` admits (#101), plus
+        # the 3.16-dev canary. 3.10 passed its upstream end-of-life in
+        # October 2026 — the declared range is the maintainer's call.
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15", "3.16-dev"]
     steps:
       - uses: actions/checkout@v4
       - name: Clone conformance corpus (asciichem-tests)
@@ -98,3 +104,32 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -c 'from asciichem import parse_text; from asciichem.text import render; assert render(parse_text("H_2O")) == "H_2O"'
           echo "wheel smoke passed"
 
+
+  # The published-package smoke (#101): the RELEASED package, installed
+  # from PyPI in a fresh virtualenv on every supported Python, driven
+  # through the user path — the console script and the documented
+  # quickstart import, with whatever dependency versions resolve that
+  # day. A dependency that admits a Python and fails at load turns this
+  # red the day it ships (the Ruby 4.1 wave's lutaml/parsanol cases).
+  # Nothing here is built from the checkout.
+  published-smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the published package in a fresh virtualenv
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet asciichem
+          "$RUNNER_TEMP/venv/bin/pip" show asciichem | head -3
+          "$RUNNER_TEMP/venv/bin/pip" list | grep -iE "parsanol|leptris"
+      - name: Smoke the published package (CLI + library)
+        run: |
+          "$RUNNER_TEMP/venv/bin/asciichem" version | grep -q "^asciichem "
+          test "$("$RUNNER_TEMP/venv/bin/asciichem" convert -i "H_2O" -t text)" = "H_2O"
+          "$RUNNER_TEMP/venv/bin/python" -c 'from asciichem import parse_text; from asciichem.text import render; assert render(parse_text("H_2O")) == "H_2O"; print("published-package smoke passed")'

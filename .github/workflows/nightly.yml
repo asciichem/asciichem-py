@@ -1,0 +1,42 @@
+name: Nightly readiness
+
+on:
+  schedule:
+    - cron: "29 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Fresh dependency resolution on the newest Pythons (#101): the
+  # RELEASED package, installed from PyPI in a fresh virtualenv with
+  # whatever dependency versions resolve today, driven through the
+  # user path — the console script and the documented quickstart
+  # import. A dependency that ships broken turns this red the day it
+  # ships, without waiting for the next PR (the failure class the Ruby
+  # side's published-gem smoke exists for: lutaml 0.12.47 and parsanol
+  # 1.8.21.3 admitted Ruby 4.1 and failed at load). 3.16-dev is the
+  # canary: informational.
+  readiness:
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.python == '3.16-dev' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.15", "3.16-dev"]
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the released package
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet asciichem
+          "$RUNNER_TEMP/venv/bin/pip" show asciichem | head -3
+          "$RUNNER_TEMP/venv/bin/pip" list | grep -iE "parsanol|leptris"
+      - name: Smoke (CLI + library)
+        run: |
+          "$RUNNER_TEMP/venv/bin/asciichem" version | grep -q "^asciichem "
+          test "$("$RUNNER_TEMP/venv/bin/asciichem" convert -i "H_2O" -t text)" = "H_2O"
+          "$RUNNER_TEMP/venv/bin/python" -c 'import sys; from asciichem import parse_text; from asciichem.text import render; assert render(parse_text("H_2O")) == "H_2O"; print("nightly readiness smoke passed on", sys.version.split()[0])'
