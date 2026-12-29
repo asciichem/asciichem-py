@@ -1,5 +1,7 @@
 # asciichem (Python)
 
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/asciichem/asciichem-py/badge)](https://securityscorecards.dev/viewer/?uri=github.com/asciichem/asciichem-py)
+
 Python implementation of [AsciiChem](https://asciichem.org) — parse
 ASCII chemistry into a **semantic model** (atoms, bonds, isotopes,
 charges, reactions, electron configurations), then render canonical
