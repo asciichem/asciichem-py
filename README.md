@@ -120,6 +120,20 @@ pip install -e ".[dev]"
 python -m pytest           # unit + corpus conformance (siblings cloned)
 ```
 
+## Verifying releases
+
+Each GitHub Release attaches the built wheel and sdist, a CycloneDX SBOM
+(`sbom.cdx.json`), and GitHub build-provenance (SLSA) attestations for
+both artifacts. After downloading the release assets, verify them with
+the GitHub CLI:
+
+```sh
+gh attestation verify asciichem-*.whl --repo asciichem/asciichem-py
+gh attestation verify asciichem-*.tar.gz --repo asciichem/asciichem-py
+```
+
+PyPI uploads carry PEP 740 attestations in addition.
+
 ## License
 
 BSD-2-Clause — same as the rest of the AsciiChem ecosystem.

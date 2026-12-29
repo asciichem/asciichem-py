@@ -14,9 +14,13 @@ jobs:
     # PyPI trusted publishing (OIDC): register this publisher on
     # pypi.org — project "asciichem", repository asciichem/asciichem-py,
     # workflow release.yml, no environment.
+    #   contents: write      — the GitHub Release (tag created if absent)
+    #   id-token: write      — PyPI OIDC + Sigstore attestations
+    #   attestations: write  — GitHub build-provenance attestation store
     permissions:
-      contents: read
+      contents: write
       id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,8 +40,64 @@ jobs:
           python-version: "3.12"
       - run: pip install build twine
       - run: python -m build
+      # Build-provenance attestation (SLSA): the built wheel and sdist
+      # are signed into GitHub's attestation store for this repository,
+      # verifiable with:
+      #   gh attestation verify dist/asciichem-*.whl --repo asciichem/asciichem-py
+      - name: Attest build provenance (wheel + sdist)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: "dist/*"
+      # CycloneDX SBOM from the built install: install the wheel into a
+      # clean virtualenv (the exact dependency set users resolve) and
+      # inventory it with cyclonedx-py from a separate tool venv, so the
+      # SBOM lists the package's dependencies only. Attached to the
+      # GitHub Release.
+      - name: Generate CycloneDX SBOM
+        run: |
+          python -m venv "$RUNNER_TEMP/sbom-venv"
+          "$RUNNER_TEMP/sbom-venv/bin/pip" install --quiet dist/*.whl
+          python -m venv "$RUNNER_TEMP/cdx-venv"
+          "$RUNNER_TEMP/cdx-venv/bin/pip" install --quiet cyclonedx-bom
+          "$RUNNER_TEMP/cdx-venv/bin/cyclonedx-py" environment \
+            --output-format JSON \
+            --output-file sbom.cdx.json \
+            --pyproject pyproject.toml \
+            "$RUNNER_TEMP/sbom-venv/bin/python"
       # PEP 740 attestations (Sigstore): the wheel + sdist carry a
       # provenance attestation on PyPI, like the npm package's.
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           attestations: true
+      # GitHub Release for the tag (created at this commit when the tag
+      # does not exist yet): release notes, the CycloneDX SBOM, and the
+      # built wheel + sdist.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          tag="v${VERSION}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes" <<'EOF'
+          ## Release artifacts
+
+          - the built distributions (`.whl` + `.tar.gz`), also published to PyPI
+          - `sbom.cdx.json` — CycloneDX SBOM of the built install
+
+          ## Verify the build provenance
+
+          The wheel and sdist carry a GitHub build-provenance (SLSA) attestation.
+          After downloading the release assets:
+
+          ```sh
+          gh attestation verify asciichem-*.whl --repo asciichem/asciichem-py
+          gh attestation verify asciichem-*.tar.gz --repo asciichem/asciichem-py
+          ```
+
+          PyPI uploads also carry PEP 740 attestations.
+          EOF
+          gh release create "$tag" dist/* sbom.cdx.json \
+            --target "$(git rev-parse HEAD)" \
+            --title "asciichem ${VERSION}" \
+            --notes-file "$notes"
