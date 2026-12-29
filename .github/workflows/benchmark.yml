@@ -1,0 +1,32 @@
+name: Benchmark
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 4 * * 2"
+
+permissions:
+  contents: read
+
+jobs:
+  # The shared-workload benchmark (#185): parse and parse + text
+  # render over the ten inputs every runtime pins (asciichem-ruby
+  # benchmarks/README.md), measured on a clean runner; the numbers
+  # feed the site's performance guide (guides/performance).
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - name: Run the shared-workload benchmark
+        run: |
+          python benchmarks/workload.py | tee "$RUNNER_TEMP/benchmark.txt"
+          {
+            echo '### Shared workload benchmark (Python 3.12)'
+            echo '```'
+            cat "$RUNNER_TEMP/benchmark.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
