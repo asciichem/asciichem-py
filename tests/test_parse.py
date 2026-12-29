@@ -13,8 +13,18 @@ from asciichem.text import render
     "1s^2 2s^2 2p^6", "A ->[heat] B", "A <=> B", "A -> B -> C -> D",
     "H_2O @name(\"water\") @cas(\"7732-18-5\")", "(R)-CH_3CH(OH)COOH",
     "N_2 + 3H_2 <=>[Fe][500C] 2NH_3",
+    "A <=>[][only-below] B",
 ])
 def test_round_trips(source):
+    assert render(parse_text(source)) == source
+
+
+def test_below_only_conditions_keep_the_empty_above_bracket():
+    # #116: a single [below] bracket parses as the above condition.
+    source = "A <=>[][only-below] B"
+    reaction = parse_text(source).nodes[0]
+    assert reaction.conditions.above is None
+    assert reaction.conditions.below == "only-below"
     assert render(parse_text(source)) == source
 
 
