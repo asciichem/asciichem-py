@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - name: Verify version matches input
         run: |
-          pip install parsanol>=0.1.26 leptris>=1.9.216
+          pip install "parsanol>=0.1.26" "leptris>=1.9.216"
           actual=$(python -c "import sys; sys.path.insert(0, 'src'); import asciichem; print(asciichem.__version__)")
           if [ "$actual" != "${{ inputs.version }}" ]; then
             echo "Version mismatch: input=${{ inputs.version }}, code=$actual"
@@ -36,4 +36,8 @@ jobs:
           python-version: "3.12"
       - run: pip install build twine
       - run: python -m build
+      # PEP 740 attestations (Sigstore): the wheel + sdist carry a
+      # provenance attestation on PyPI, like the npm package's.
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          attestations: true
