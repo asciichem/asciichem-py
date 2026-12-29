@@ -157,7 +157,7 @@ def _synthesize_stereo_wedges_in(
             bond_index = i
             neighbor = bond.to_idx if bond.from_idx == index else bond.from_idx
             break
-        if bond_index is None:
+        if bond_index is None or neighbor is None:
             continue
         wedge_slot = neighbors.index(neighbor)
 
@@ -456,7 +456,7 @@ def _segments_for(node: Node) -> list[_Segment]:
             segments.append(_seg(node.multiplicity, 4.0))
         return segments
     if isinstance(node, Molecule):
-        segments: list[_Segment] = []
+        segments = []
         if node.stereo is not None:
             segments.append(_seg(f'({STEREO_LETTER[node.stereo]})-', 0.0))
         if node.coefficient is not None:
@@ -471,7 +471,7 @@ def _segments_for(node: Node) -> list[_Segment]:
             segments.append(_seg("↓" if node.state == "precipitate" else "↑", 0.0))
         return segments
     if isinstance(node, Adduct):
-        segments: list[_Segment] = []
+        segments = []
         for index, component in enumerate(node.components):
             if index > 0:
                 segments.append(_seg(" · ", 0.0))

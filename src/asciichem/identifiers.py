@@ -14,6 +14,7 @@ REGISTRY entry - nothing else changes."""
 from __future__ import annotations
 
 import re
+from typing import Protocol
 
 from . import periodic_table
 
@@ -298,7 +299,14 @@ class Smiles:
 # The convention registry: validator classes by convention name. The
 # linter consults known()/diagnostic(); adding a convention is one
 # class plus one entry here (OCP).
-REGISTRY: dict[str, type] = {
+class _Validator(Protocol):
+    @staticmethod
+    def valid(value: str) -> bool: ...
+    @staticmethod
+    def diagnostic(value: str) -> str | None: ...
+
+
+REGISTRY: dict[str, type[_Validator]] = {
     "cas": Cas,
     "inchi": Inchi,
     "inchikey": Inchikey,
@@ -310,7 +318,7 @@ def _normalize(convention) -> str:
     return str(convention)
 
 
-def validator(convention) -> type | None:
+def validator(convention) -> type[_Validator] | None:
     return REGISTRY.get(_normalize(convention))
 
 

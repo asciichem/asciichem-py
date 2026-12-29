@@ -3,6 +3,8 @@ parse(s).to_text() == s for canonical s. Port of the reference
 Formatter::Text."""
 from __future__ import annotations
 
+from typing import Any, Callable
+
 from .kekule import bond_kinds as kekule_bond_kinds
 from .model import (Adduct, Atom, Bond, Calculation, Crystal, ElectronConfiguration,
                     EmbeddedMath, Formula, Group, Mechanism, Molecule, Node,
@@ -11,7 +13,7 @@ from .model import (Adduct, Atom, Bond, Calculation, Crystal, ElectronConfigurat
                     ReactionConditions, STATE_GLYPHS, STEREO_LETTER,
                     PHASE_SPELLINGS)
 
-_FORMATTERS = {}
+_FORMATTERS: dict[type, Callable[[Any], str]] = {}
 
 
 def _formats(cls):

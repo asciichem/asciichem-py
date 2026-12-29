@@ -18,6 +18,8 @@ characters only; model content is plain text (digits, element
 symbols, condition text)."""
 from __future__ import annotations
 
+from typing import Any, Callable
+
 from .model import (Adduct,Atom, Bond, Calculation, Crystal, ElectronConfiguration,
                     EmbeddedMath, Formula, Group, Mechanism, Molecule, Node,
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
@@ -25,7 +27,7 @@ from .model import (Adduct,Atom, Bond, Calculation, Crystal, ElectronConfigurati
                     PHASE_SPELLINGS)
 from .math_plurimath import mathml_for_source
 
-_FORMATTERS = {}
+_FORMATTERS: dict[type, Callable[[Any], str]] = {}
 
 
 def _formats(cls):
@@ -70,21 +72,13 @@ def _molecule(m: Molecule) -> str:
     # The phase arrow as its HTML entity.
     # The phase spelling, tight to the units.
     phase = PHASE_SPELLINGS[m.phase] if m.phase else ""
-    state = {"precipitate": "&darr;", "gas": "&uarr;"}.get(m.state, "")
+    state = {"precipitate": "&darr;", "gas": "&uarr;"}.get(m.state or "", "")
     return f"{stereo}{prefix}{body}{phase}{state}"
 
 
 @_formats(Adduct)
 def _adduct(a: Adduct) -> str:
     return "&middot;".join(render(c) for c in a.components)
-
-
-    prefix = escape(m.coefficient) if m.coefficient else ""
-    stereo = f"({escape(STEREO_LETTER[m.stereo])})-" if m.stereo else ""
-    body = "".join(render(n) for n in m.nodes)
-    # The phase arrow as its HTML entity.
-    state = {"precipitate": "&darr;", "gas": "&uarr;"}.get(m.state, "")
-    return f"{stereo}{prefix}{body}{state}"
 
 
 @_formats(Atom)

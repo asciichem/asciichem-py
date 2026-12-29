@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import cast
 from urllib.parse import quote_plus
 
 from ..model import AsciiChemError
@@ -104,11 +105,11 @@ class CommonChemistry(Adapter):
             formula=data.get("formula"),
             identifiers=identifiers,
             properties=[p for p in (
-                Property(name="molecular-formula", value=data.get("formula"),
+                Property(name="molecular-formula", value=cast(str, data.get("formula")),
                          provenance=provenance)
                 if data.get("formula") else None,
                 Property(name="molecular-weight",
-                         value=str(molecular_mass) if molecular_mass is not None else None,
+                         value=cast(str, str(molecular_mass) if molecular_mass is not None else None),
                          units="g/mol", provenance=provenance)
                 if molecular_mass is not None else None,
             ) if p is not None],

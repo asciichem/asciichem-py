@@ -9,7 +9,8 @@ from typing import Optional, Union
 
 Node = Union["Atom", "Bond", "Group", "Molecule", "Reaction", "ReactionCascade",
              "ElectronConfiguration", "EmbeddedMath", "Text",
-             "Crystal", "Spectrum", "Calculation", "ZMatrix", "Mechanism"]
+             "Crystal", "Spectrum", "Calculation", "ZMatrix", "Mechanism",
+             "Adduct", "Formula"]
 
 BOND_ASCII = {"single": "-", "double": "=", "triple": "#", "quadruple": "##",
               "wedge": ">-", "hash": "-<", "dative": "~>", "wavy": "~~",

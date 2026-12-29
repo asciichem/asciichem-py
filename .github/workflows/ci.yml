@@ -37,6 +37,19 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python -m pytest -q
 
+  # PEP 561 typed-package gate (#112): the package ships py.typed, so
+  # its annotations are a contract with downstream type checkers. mypy
+  # checks src/asciichem under the [tool.mypy] config in pyproject.toml.
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: mypy
+
   # The default job above runs the NO-ENGINE posture: the linter's
   # identity cross-check skips with a reported warning, and the
   # corpus's engine:"none" cases run. This job flips the posture:
@@ -103,6 +116,8 @@ jobs:
           test "$("$RUNNER_TEMP/venv/bin/asciichem" convert -i "H_2O" -t text)" = "H_2O"
           "$RUNNER_TEMP/venv/bin/python" -c 'from asciichem import parse_text; from asciichem.text import render; assert render(parse_text("H_2O")) == "H_2O"'
           echo "wheel smoke passed"
+      - name: Verify the wheel ships py.typed (PEP 561)
+        run: python -m zipfile -l dist/*.whl | grep -q "asciichem/py.typed"
 
 
   # The published-package smoke (#101): the RELEASED package, installed

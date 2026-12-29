@@ -59,7 +59,7 @@ molecule annotations)."""
 from __future__ import annotations
 
 import dataclasses
-from typing import Optional
+from typing import Optional, cast
 
 from leptris import Document, tostring
 from leptris import ParseError as LeptrisParseError
@@ -276,19 +276,19 @@ def to_cml(node) -> str:
 
     for position, inner in enumerate(nodes):
         if isinstance(inner, Molecule):
-            record, extensions = _walk_molecule(ids, inner)
+            molecule_record, extensions = _walk_molecule(ids, inner)
             needs_aci = needs_aci or extensions
-            molecules.append(record)
+            molecules.append(molecule_record)
         elif isinstance(inner, Reaction):
-            record, extensions = _walk_reaction(ids, inner)
+            reaction_record, extensions = _walk_reaction(ids, inner)
             needs_aci = needs_aci or extensions
-            reactions.append(record)
+            reactions.append(reaction_record)
         elif isinstance(inner, ReactionCascade):
             steps = []
             for step in inner.steps:
-                record, extensions = _walk_reaction(ids, step)
+                step_record, extensions = _walk_reaction(ids, step)
                 needs_aci = needs_aci or extensions
-                steps.append(record)
+                steps.append(step_record)
             reaction_lists.append(steps)
         elif isinstance(inner, (Atom, Bond)):
             label = _node_label(inner)
@@ -308,16 +308,16 @@ def to_cml(node) -> str:
         entry = root.create_child(f"{ACI_PREFIX}:{element}")
         entry.set("position", str(position))
         entry.text = content
-    for record in molecules:
-        _emit_molecule(root, ids, record)
-    for record in reactions:
-        _emit_reaction(root, ids, record)
+    for molecule_record in molecules:
+        _emit_molecule(root, ids, molecule_record)
+    for reaction_record in reactions:
+        _emit_reaction(root, ids, reaction_record)
     for steps in reaction_lists:
         element = root.create_child("reactionList")
         for step in steps:
             _emit_reaction(element, ids, step)
     document.set_root(root)
-    return tostring(document, encoding="unicode")
+    return cast(str, tostring(document, encoding="unicode"))
 
 
 def _node_label(node) -> str:
@@ -430,6 +430,7 @@ class _MoleculeWalker:
                     self.ring_pairs.append((from_, id_))
                 else:
                     self.open_rings.append((digit, id_))
+        count: Optional[str]
         if multiplier is not None:
             combined = _combine_multiplier(multiplier, atom.subscript)
             count = str(combined if combined is not None else multiplier)
@@ -793,9 +794,9 @@ def _read_top_level(element: _XNode) -> tuple[int, Node]:
 
 def _read_molecule(element: _XNode) -> Molecule:
     coefficient = element.attr("count")
-    wire_atoms = []
-    wire_bonds = []
-    groups = []
+    wire_atoms: list[_RestoredAtom] = []
+    wire_bonds: list[_RestoredBond] = []
+    groups: list[_GroupRead] = []
     for child in element.children:
         if child.ns == ACI_NAMESPACE:
             if child.local == "group":
