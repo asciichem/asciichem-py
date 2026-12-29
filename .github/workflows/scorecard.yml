@@ -1,0 +1,46 @@
+name: OpenSSF Scorecard
+
+on:
+  schedule:
+    # Weekly: Monday 10:20 UTC.
+    - cron: "20 10 * * 1"
+  workflow_dispatch:
+
+# Scorecard inspects the repository (contents + Actions metadata) and
+# publishes its results to the OpenSSF Scorecard API and GitHub code
+# scanning (SARIF) via keyless OIDC signing.
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+  id-token: write
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run OpenSSF Scorecard analysis
+        # Pinned to a full-length commit SHA as the Scorecard action's
+        # documentation requires (v2.6.0).
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          # Publish results to the OpenSSF Scorecard API and GitHub code
+          # scanning — the README badge and the Security tab read it.
+          publish_results: true
+      - name: Upload SARIF artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: scorecard-results
+          path: results.sarif
+          retention-days: 5
+      - name: Upload SARIF to GitHub code scanning
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: results.sarif
