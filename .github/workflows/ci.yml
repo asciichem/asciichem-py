@@ -133,3 +133,32 @@ jobs:
           "$RUNNER_TEMP/venv/bin/asciichem" version | grep -q "^asciichem "
           test "$("$RUNNER_TEMP/venv/bin/asciichem" convert -i "H_2O" -t text)" = "H_2O"
           "$RUNNER_TEMP/venv/bin/python" -c 'from asciichem import parse_text; from asciichem.text import render; assert render(parse_text("H_2O")) == "H_2O"; print("published-package smoke passed")'
+
+  # macOS + Windows smoke legs (#106): the ubuntu matrix runs the full
+  # suite; this drives the checkout on the other platforms — the
+  # editable install, the console script and the shared quickstart.
+  os-smoke:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Smoke (library + CLI)
+        shell: bash
+        run: |
+          python -c '
+          import sys
+          from asciichem import parse_text, render, render_mathml, to_cml, parse_cml
+          f = parse_text("2H_2 + O_2 -> 2H_2O")
+          assert render(f) == "2H_2 + O_2 -> 2H_2O", "text roundtrip"
+          assert render_mathml(f), "mathml"
+          assert render(parse_cml(to_cml(f))) == "2H_2 + O_2 -> 2H_2O", "cml roundtrip"
+          print("py os smoke passed on", sys.platform)
+          '
+          test "$(asciichem convert -i "H_2O" -t text)" = "H_2O"
