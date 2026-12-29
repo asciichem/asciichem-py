@@ -202,6 +202,10 @@ def _arrow_with_conditions(r: Reaction) -> str:
     if r.conditions is not None:
         if r.conditions.above is not None:
             arrow += f"[{r.conditions.above}]"
+        elif r.conditions.below is not None:
+            # Below-only keeps the empty above bracket: a single
+            # [below] bracket parses as the above condition (#116).
+            arrow += "[]"
         if r.conditions.below is not None:
             arrow += f"[{r.conditions.below}]"
     return arrow
