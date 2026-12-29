@@ -20,7 +20,7 @@ requires-python = ">=3.10"
 dependencies = ["parsanol>=1.8.28.0", "leptris>=1.10.13.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0", "jsonschema>=4.26.0", "pyyaml>=6.0.5", "referencing>=0.37.0"]
+dev = ["pytest>=9.2.0", "jsonschema>=4.26.0", "pyyaml>=6.0.5", "referencing>=0.37.0", "mypy>=2.5.0"]
 # InChI identity engine (TODO.v2 10): RDKit wraps the IUPAC library.
 # 2026.9.2 is the last rdkit with cp310 wheels (2026.9.3 drops them).
 inchi = ["rdkit>=2026.9.2"]
@@ -44,4 +44,13 @@ Repository = "https://github.com/asciichem/asciichem-py"
 where = ["src"]
 
 [tool.setuptools.package-data]
-asciichem = ["parg/*.json"]
+asciichem = ["parg/*.json", "py.typed"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src/asciichem"]
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true

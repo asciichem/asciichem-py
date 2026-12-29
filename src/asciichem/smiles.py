@@ -30,9 +30,11 @@ class SmilesParser:
         self.pos = 0
         self.atoms: list[Atom] = []
         self.adjacency: list[dict[int, tuple[str, bool, str]]] = []
+        self.edge_directions: dict[tuple[int, int], str] = {}
         self.open_rings: dict[str, int] = {}
         self.parent: int | None = None
         self.pending_kind: str | None = None
+        self.pending_direction: str | None = None
         self.pending_shape: str | None = None
         # Each atom's heavy ligands in SMILES semantic order (previous
         # atom, ring digits in order, branches in order, continuation).
@@ -136,27 +138,31 @@ class SmilesParser:
             raise ParseError(
                 "directional ring closures are not representable "
                 "in the model's ring-closure form")
+        parent = self.parent
+        if parent is None:
+            raise ParseError(
+                "ring bond digit without a preceding atom")
         digit = self.ring_digit()
         opener = self.open_rings.pop(digit, None)
         if opener is not None:
-            if kind and kind != self._default_kind(opener, self.parent):
+            if kind and kind != self._default_kind(opener, parent):
                 raise ParseError(
                     f"bonded ring closures ({kind}) are not representable "
                     "in the model's ring-closure form")
-            self._add_edge(opener, self.parent, kind, shape="ring")
+            self._add_edge(opener, parent, kind, shape="ring")
             # The closing digit sits in its own token (append); the
             # opening digit sat in the opener's - insert the partner
             # at the recorded slot.
-            self.ligand_orders.setdefault(self.parent, []).append(opener)
+            self.ligand_orders.setdefault(parent, []).append(opener)
             opened = self.pending_ring_slots.pop(digit, None)
             if opened is not None:
                 open_atom, slot = opened
                 order = self.ligand_orders.setdefault(open_atom, [])
-                order.insert(min(slot, len(order)), self.parent)
+                order.insert(min(slot, len(order)), parent)
         else:
-            self.open_rings[digit] = self.parent
-            slot = len(self.ligand_orders.setdefault(self.parent, []))
-            self.pending_ring_slots[digit] = (self.parent, slot)
+            self.open_rings[digit] = parent
+            slot = len(self.ligand_orders.setdefault(parent, []))
+            self.pending_ring_slots[digit] = (parent, slot)
 
     def atom_token(self):
         atom = self.read_atom()
@@ -167,7 +173,7 @@ class SmilesParser:
             self._add_edge(self.parent, index, self.pending_kind,
                            shape=self.pending_shape or "chain")
             if self.pending_direction:
-                self.edge_directions[tuple(sorted((self.parent, index)))] = self.pending_direction
+                self.edge_directions[(min(self.parent, index), max(self.parent, index))] = self.pending_direction
             self.ligand_orders.setdefault(index, []).append(self.parent)
             self.ligand_orders.setdefault(self.parent, []).append(index)
         self.parent = index

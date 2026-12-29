@@ -11,6 +11,7 @@ https://pubchem.ncbi.nlm.nih.gov/compound/{cid}."""
 from __future__ import annotations
 
 import json
+from typing import cast
 from urllib.parse import quote_plus
 
 from ..model import AsciiChemError
@@ -78,11 +79,11 @@ class PubChem(Adapter):
             identifiers=identifiers,
             properties=[p for p in (
                 Property(name="molecular-formula",
-                         value=props.get("MolecularFormula"),
+                         value=cast(str, props.get("MolecularFormula")),
                          provenance=provenance)
                 if props.get("MolecularFormula") else None,
                 Property(name="molecular-weight",
-                         value=props.get("MolecularWeight"), units="g/mol",
+                         value=cast(str, props.get("MolecularWeight")), units="g/mol",
                          provenance=provenance)
                 if props.get("MolecularWeight") else None,
             ) if p is not None],

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Callable, Optional, cast
 
 from leptris import Document, tostring
 
@@ -281,4 +281,4 @@ def _serialize(payload: Bibitem) -> str:
         vocab.text = keyword
 
     document.set_root(root)
-    return tostring(document, pretty_print=True, encoding="unicode")
+    return cast(str, tostring(document, pretty_print=True, encoding="unicode"))

@@ -364,5 +364,9 @@ def layout_molecule(molecule: Molecule) -> tuple[LayoutGraph, list[Point]]:
     # override: the renderer speaks the molecule's own geometry when it
     # carries one.
     if graph.atoms and all(a.x2 is not None and a.y2 is not None for a in graph.atoms):
-        return graph, [Point(a.x2, a.y2) for a in graph.atoms]
+        points: list[Point] = []
+        for atom in graph.atoms:
+            assert atom.x2 is not None and atom.y2 is not None
+            points.append(Point(atom.x2, atom.y2))
+        return graph, points
     return graph, place_graph(graph)

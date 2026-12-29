@@ -21,6 +21,7 @@ outside mhchem's `\\ce{}` (cell params and peaks are not chemistry)."""
 from __future__ import annotations
 
 import re
+from typing import Any, Callable
 
 from .model import (Adduct,Atom, Bond, Calculation, Crystal, ElectronConfiguration, PHASE_SPELLINGS, 
                     EmbeddedMath, Formula, Group, Mechanism, Molecule, Node,
@@ -28,7 +29,7 @@ from .model import (Adduct,Atom, Bond, Calculation, Crystal, ElectronConfigurati
                     STEREO_LETTER)
 from .math_plurimath import latex_for_source
 
-_FORMATTERS = {}
+_FORMATTERS: dict[type, Callable[[Any], str]] = {}
 
 
 def _formats(cls):
@@ -98,7 +99,7 @@ def _molecule(m: Molecule) -> str:
     body = "".join(render(n) for n in m.nodes)
     # mhchem's own output form for the phase mark.
     phase = f"\\text{{{PHASE_SPELLINGS[m.phase]}}}" if m.phase else ""
-    state = {"precipitate": "\\downarrow", "gas": "\\uparrow"}.get(m.state, "")
+    state = {"precipitate": "\\downarrow", "gas": "\\uparrow"}.get(m.state or "", "")
     if _inside_ce:
         return f"{stereo}{prefix}{body}{phase}{state}"
     return f"\\ce{{{stereo}{prefix}{body}{phase}{state}}}"
@@ -107,17 +108,6 @@ def _molecule(m: Molecule) -> str:
 @_formats(Adduct)
 def _adduct(a: Adduct) -> str:
     return "\\cdot ".join(render(c) for c in a.components)
-
-
-    prefix = "" if m.coefficient is None or m.coefficient == "" else str(m.coefficient)
-    stereo = f"({STEREO_LETTER[m.stereo]})-" if m.stereo else ""
-    body = "".join(render(n) for n in m.nodes)
-    # mhchem's own output form for the phase mark.
-    phase = f"\\text{{{PHASE_SPELLINGS[m.phase]}}}" if m.phase else ""
-    state = {"precipitate": "\\downarrow", "gas": "\\uparrow"}.get(m.state, "")
-    if _inside_ce:
-        return f"{stereo}{prefix}{body}{phase}{state}"
-    return f"\\ce{{{stereo}{prefix}{body}{phase}{state}}}"
 
 
 @_formats(Atom)

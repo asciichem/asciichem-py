@@ -6,12 +6,15 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from .model import (Adduct, Atom, Bond, Calculation, Crystal, ElectronConfiguration,
                     EmbeddedMath, Formula, Group, Mechanism, Molecule, Name,
-                    ParseError, Reaction, ReactionCascade, ReactionConditions,
-                    Spectrum, Text, ZMatrix)
+                    Node, ParseError, Reaction, ReactionCascade,
+                    ReactionConditions, Spectrum, Text, ZMatrix)
+
+if TYPE_CHECKING:
+    from .resolver.substance import Substance
 
 DIGITS = re.compile(r"^\d+$")
 
@@ -25,6 +28,7 @@ def to_model_json(node, indent=None) -> str:
 
 
 def to_wire(node) -> dict:
+    wire: dict[str, Any]
     if isinstance(node, Formula):
         return {"type": "formula", "nodes": [to_wire(n) for n in node.nodes]}
     if isinstance(node, Adduct):
@@ -245,7 +249,7 @@ def from_model_json(data) -> Formula:
         data = json.loads(data)
     if data.get("type") != "formula":
         raise ParseError(f"expected a formula node, got {data.get('type')!r}")
-    return _from_node(data)
+    return cast(Formula, _from_node(data))
 
 
 # -- substance records (the resolver's wire form) -------------------------
@@ -308,7 +312,7 @@ def _merge(base: dict, provenance: dict | None) -> dict:
     return out
 
 
-def substance_from_wire(data) -> object:
+def substance_from_wire(data) -> Substance:
     """Rebuilds a resolver Substance from the wire form (the cache
     path). Accepts a dict or a JSON string."""
     from .resolver.substance import (Identifier, Property, Provenance,
@@ -347,7 +351,7 @@ def _provenance_domain(wire: dict | None):
                       attribution=wire.get("attribution"))
 
 
-def _from_node(wire) -> object:
+def _from_node(wire) -> Node:
     kind = wire.get("type")
     if kind not in _CORE_INGEST:
         raise ParseError(

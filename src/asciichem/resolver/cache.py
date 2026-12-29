@@ -71,7 +71,8 @@ class Cache:
         return substance
 
     def _stale(self, entry: dict) -> bool:
-        cached_at = _parse_utc(entry.get("cached_at"))
+        raw = entry.get("cached_at")
+        cached_at = _parse_utc(raw) if isinstance(raw, str) else None
         if cached_at is None:
             return True
         now = datetime.now(timezone.utc)

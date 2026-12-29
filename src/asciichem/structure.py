@@ -146,9 +146,9 @@ def linearize(atoms: list[Atom], edges: list[Edge]) -> list[Node]:
     for index, atom in enumerate(atoms):
         if index in in_branch:
             continue
-        edge = token_before.get(index)
-        if index > 0 and edge:
-            nodes.append(Bond(edge.kind, direction=edge.direction))
+        leading_edge = token_before.get(index)
+        if index > 0 and leading_edge:
+            nodes.append(Bond(leading_edge.kind, direction=leading_edge.direction))
         atom.ring_closures = digits_for[index] or None
         nodes.append(atom)
         for branch in branch_at.get(index, []):

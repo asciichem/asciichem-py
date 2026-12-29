@@ -30,6 +30,7 @@ import queue
 import re
 import threading
 from pathlib import Path
+from typing import cast
 
 from parsanol import ParseFailed, PargArtifact
 
@@ -402,7 +403,7 @@ def build_group(group: dict) -> Group:
     if isinstance(multiplicity, str) and multiplicity.startswith("_"):
         multiplicity = multiplicity[1:]
     return Group(nodes=nodes, multiplicity=multiplicity,
-                 bracket=BRACKETS.get(group.get("open_bracket"), "paren"))
+                 bracket=BRACKETS.get(group.get("open_bracket") or "paren", "paren"))
 
 
 def condition_text(node):
@@ -426,7 +427,7 @@ def as_terms(side):
 
 
 def _reaction_from(reactants: list, products: list, arrow: dict) -> Reaction:
-    kind = ARROW_TOKENS.get(arrow.get("kind"), "forward")
+    kind = ARROW_TOKENS.get(arrow.get("kind") or "", "forward")
     above = condition_text(arrow.get("above"))
     below = condition_text(arrow.get("below"))
     conditions = ReactionConditions(above, below) if (above or below) else None
@@ -449,7 +450,7 @@ def build_cascade(data) -> ReactionCascade:
         segments = []
     elif not isinstance(segments, list):
         segments = [segments]
-    steps = [build_reaction(first)]
+    steps = [build_reaction(cast(dict, first))]
     for segment in segments:
         products = [build_molecule(term) for term in as_terms(segment.get("products"))]
         steps.append(_reaction_from(steps[-1].products, products,
@@ -554,7 +555,7 @@ def apply_annotation(molecule: Molecule, ann):
 # over from the rd layer, semantics unchanged).
 
 def parse_params(raw):
-    params = {}
+    params: dict[str, str] = {}
     if not raw:
         return params
     for pair in raw.split(","):
@@ -601,7 +602,7 @@ def split_mechanism_step(label: str, value: str):
 
 def build_crystal(name, params_raw, body) -> Crystal:
     params = parse_params(params_raw)
-    atoms = []
+    atoms: list[Atom] = []
     if body:
         inner = parse_text(body)
         for node in inner.nodes:

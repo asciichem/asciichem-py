@@ -8,6 +8,7 @@ elements are single-line; empty elements self-close."""
 from __future__ import annotations
 
 import re
+from typing import Any, Callable, cast
 
 from leptris import fromstring
 
@@ -21,7 +22,7 @@ from .math_plurimath import mathml_for_source
 
 MATHML_NS = "http://www.w3.org/1998/Math/MathML"
 
-_FORMATTERS = {}
+_FORMATTERS: dict[type, Callable[[Any], _El]] = {}
 
 
 def _formats(cls):
@@ -135,19 +136,6 @@ def _adduct(a: Adduct) -> _El:
     return _el("mrow", None, children)
 
 
-    children = []
-    if m.stereo:
-        children.append(_mtext(f"({STEREO_LETTER[m.stereo]})-"))
-    if m.coefficient is not None:
-        children.append(_mn(m.coefficient))
-    children.extend(render(n) for n in m.nodes)
-    # The mhchem phase arrow after the formula: precipitate down,
-    # gas up.
-    if m.state is not None:
-        children.append(_mo("↓" if m.state == "precipitate" else "↑"))
-    return _el("mrow", None, children)
-
-
 @_formats(Atom)
 def _atom(atom: Atom) -> _El:
     base = _mi(atom.element)
@@ -198,10 +186,12 @@ def _super_element(atom: Atom):
 def _charge_row(charge: str):
     digits_sign = re.match(r"^(\d*)([+-])$", charge)
     sign_digits = re.match(r"^([+-])(\d*)$", charge) if digits_sign is None else None
-    if digits_sign is None and sign_digits is None:
+    if digits_sign is not None:
+        digits, sign = digits_sign.group(1), digits_sign.group(2)
+    elif sign_digits is not None:
+        digits, sign = sign_digits.group(2), sign_digits.group(1)
+    else:
         return None
-    digits = digits_sign.group(1) if digits_sign else sign_digits.group(2)
-    sign = digits_sign.group(2) if digits_sign else sign_digits.group(1)
     children = []
     if digits != "":
         children.append(_mn(digits))
@@ -266,7 +256,7 @@ def _render_condition(text):
 
 @_formats(Reaction)
 def _reaction(r: Reaction) -> _El:
-    children = []
+    children: list[_El] = []
     _add_terms(children, r.reactants)
     children.append(_render_arrow(r))
     _add_terms(children, r.products)
@@ -277,7 +267,7 @@ def _reaction(r: Reaction) -> _El:
 def _cascade(c: ReactionCascade) -> _El:
     if not c.steps:
         return _el("mrow")
-    children = []
+    children: list[_El] = []
     _add_terms(children, c.steps[0].reactants)
     for step in c.steps:
         children.append(_render_arrow(step))
@@ -308,7 +298,7 @@ def _graft_mathml(engine_mml: str) -> _El:
     rides leptris (the mandated XML layer); conversion is strict -
     a mixed-content element raises rather than rendering wrong bytes."""
     root = fromstring(engine_mml)
-    children = [_convert_element(child, True) for child in root]
+    children = [_convert_element(child, True) for child in cast(Any, root)]
     return _el("mrow", None, children)
 
 

@@ -24,9 +24,11 @@ class Provenance:
         required attribution - licence terms (CAS Common Chemistry is
         CC BY-NC 4.0) must survive into the rendered document. None
         when there is nothing beyond the source name itself."""
-        details = [self.source_version and f"version {self.source_version}",
-                   self.attribution]
-        details = [d for d in details if d]
+        details: list[str] = []
+        if self.source_version:
+            details.append(f"version {self.source_version}")
+        if self.attribution:
+            details.append(self.attribution)
         if not details:
             return None
         return f"Retrieved from {self.source}; {'; '.join(details)}"
