@@ -77,6 +77,24 @@ from asciichem.math_plurimath import register_plurimath_math
 register_plurimath_math()   # pip install 'asciichem[math]'
 ```
 
+### Notebooks (Jupyter): rich display and Unicode text
+
+In Jupyter/Colab a parsed formula displays as inline HTML, an SVG diagram and
+canonical text — the model classes carry duck-typed `_repr_mimebundle_` /
+`_repr_html_` / `_repr_svg_` methods (no IPython dependency). `display()`
+renders any format as the last expression of a cell, and `to_unicode()` gives
+pretty plain text (Unicode subscripts/superscripts, arrows, states):
+
+```python
+import asciichem
+asciichem.parse("H_2SO_4")                       # rich HTML + SVG + text
+asciichem.display("2H_2 + O_2 -> 2H_2O")          # SVG (default)
+asciichem.display("H_2O", format="mathml")        # svg|structural-svg|mathml|html|text
+asciichem.to_unicode("Ca^2+")                     # 'Ca²⁺'
+asciichem.to_unicode("^14C_6H_12O_6 + 6O_2 -> 6CO_2 + 6H_2O")
+# '¹⁴C₆H₁₂O₆ + 6O₂ → 6CO₂ + 6H₂O'
+```
+
 ## Conformance claim
 
 Verified in CI against the [asciichem-tests](https://github.com/asciichem/asciichem-tests)
