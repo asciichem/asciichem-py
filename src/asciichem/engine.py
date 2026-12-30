@@ -555,13 +555,18 @@ def apply_annotation(molecule: Molecule, ann):
 # over from the rd layer, semantics unchanged).
 
 def parse_params(raw):
-    params: dict[str, str] = {}
+    """`a=1,b=2` pairs: trimmed, split at the FIRST `=` (a later `=`
+    stays in the value), empty keys skipped. A pair without `=` keeps
+    a None value; `k=` keeps the empty string."""
+    params: dict[str, str | None] = {}
     if not raw:
         return params
     for pair in raw.split(","):
-        key, _, value = pair.partition("=")
-        if key:
-            params[key.strip()] = value.strip()
+        key, sep, value = pair.partition("=")
+        key = key.strip()
+        if not key:
+            continue
+        params[key] = value.strip() if sep else None
     return params
 
 
@@ -576,9 +581,15 @@ def validate_colon_lines(body, what):
 def split_mechanism_step(label: str, value: str):
     """A step value is its reaction, optionally followed by
     `| flow: SOURCE > TARGET` clauses (semicolon-separated). Unknown
-    clause kinds are rejected, never dropped."""
-    parts = [part.strip() for part in value.split("|")]
-    reaction, clauses = parts[0], parts[1:]
+    clause kinds are rejected, never dropped. Trailing empty clauses
+    (`A |`) drop like Ruby's String#split; an interior empty clause is
+    rejected as unknown."""
+    raw = value.split("|")
+    while raw and raw[-1] == "":
+        raw.pop()
+    parts = [part.strip() for part in raw]
+    reaction = parts[0] if parts else ""
+    clauses = parts[1:]
     flows = []
     for clause in clauses:
         kind, colon, payload = clause.partition(":")
@@ -603,6 +614,8 @@ def split_mechanism_step(label: str, value: str):
 def build_crystal(name, params_raw, body) -> Crystal:
     params = parse_params(params_raw)
     atoms: list[Atom] = []
+    name = (name or "").strip() or None
+    body = (body or "").strip()
     if body:
         inner = parse_text(body)
         for node in inner.nodes:
@@ -614,7 +627,7 @@ def build_crystal(name, params_raw, body) -> Crystal:
     def cell(key):
         return params.get(key)
 
-    return Crystal(name=name or None, a=cell("a"), b=cell("b"), c=cell("c"),
+    return Crystal(name=name, a=cell("a"), b=cell("b"), c=cell("c"),
                    alpha=cell("alpha"), beta=cell("beta"), gamma=cell("gamma"),
                    spacegroup=params.get("sg"), atoms=atoms)
 
@@ -638,15 +651,18 @@ def build_spectrum(technique, params_raw, body) -> Spectrum:
                                       tokens[0] if tokens else None,
                                       tokens[1] if len(tokens) > 1 else None,
                                       assignment))
-    return Spectrum(technique=technique or None, params=parse_params(params_raw),
-                    peaks=peaks)
+    return Spectrum(technique=(technique or "").strip() or None,
+                    params=parse_params(params_raw), peaks=peaks)
 
 
 def build_calculation(params_raw, body) -> Calculation:
     method = basis = None
+    params_raw = (params_raw or "").strip()
     if params_raw:
+        # Split at the FIRST `/`: the basis keeps any further `/`, and
+        # an empty side stays as "" (the reference's `calc(/)`).
         parts = params_raw.split("/", 1)
-        method = parts[0].strip() or None
+        method = parts[0].strip()
         basis = parts[1].strip() if len(parts) > 1 else None
     properties = []
     if body:
@@ -656,8 +672,6 @@ def build_calculation(params_raw, body) -> Calculation:
             if not line:
                 continue
             key, _, rest = line.partition(":")
-            if not key:
-                continue
             tokens = rest.split()
             properties.append(CalculationProperty(
                 key.strip(), tokens[0] if tokens else "",
@@ -685,6 +699,7 @@ def build_zmatrix(body) -> ZMatrix:
 
 def build_mechanism(body) -> Mechanism:
     steps, spectators = [], []
+    body = (body or "").strip()
     if body:
         validate_colon_lines(body, "mechanism entry")
         for line in body.split("\n"):
@@ -692,8 +707,6 @@ def build_mechanism(body) -> Mechanism:
             if not line:
                 continue
             key, _, value = line.partition(":")
-            if not value:
-                continue
             if key.strip() == "spectator":
                 spectators.extend(value.split())
             else:

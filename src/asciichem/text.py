@@ -262,11 +262,15 @@ def _spectrum(s: Spectrum) -> str:
     if s.technique is not None:
         parts.append(f"[{s.technique}]")
     if s.params:
-        parts.append("(" + ",".join(f"{k}={v}" for k, v in s.params.items()) + ")")
+        # A parameter without a value (None) renders as `k=`, the
+        # reference's nil-to-empty text.
+        parts.append("(" + ",".join(f"{k}={'' if v is None else v}"
+                                    for k, v in s.params.items()) + ")")
     if s.peaks:
         lines = []
         for p in s.peaks:
-            line = f"{p.position}: {p.intensity}"
+            line = f"{'' if p.position is None else p.position}: " \
+                   f"{'' if p.intensity is None else p.intensity}"
             if p.multiplicity is not None:
                 line += f" {p.multiplicity}"
             if p.assignment is not None:
