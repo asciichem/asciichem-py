@@ -13,6 +13,8 @@ from .svg import render_structural_svg, render_svg
 from .cml import parse_cml, to_cml
 from .wire import (from_model_json, substance_from_wire, substance_to_wire,
                    to_model_json, to_wire)
+from .unicode_text import to_unicode
+from .display import display
 
 __version__ = "1.2.20.8"
 __all__ = ["parse_text", "from_model_json", "to_model_json", "to_wire",
@@ -20,6 +22,7 @@ __all__ = ["parse_text", "from_model_json", "to_model_json", "to_wire",
            "render_mathml", "render_html", "render_latex",
            "render_structural_svg", "render_svg",
            "parse_cml", "to_cml",
+           "to_unicode", "display",
            "AsciiChemError", "ParseError", "__version__"]
 
 

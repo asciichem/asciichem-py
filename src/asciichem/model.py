@@ -41,8 +41,27 @@ class ParseError(AsciiChemError):
     pass
 
 
+class _Display:
+    """Notebook rich-display mixin: Jupyter calls the duck-typed
+    `_repr_*` methods on a returned object. The renderers live in
+    display.py (imported lazily so the model stays dependency-free and
+    no notebook machinery is imported at package load)."""
+
+    def _repr_mimebundle_(self, include=None, exclude=None):
+        from .display import mimebundle
+        return mimebundle(self, include=include, exclude=exclude)
+
+    def _repr_html_(self):
+        from .display import mimebundle
+        return mimebundle(self, include=["text/html"])["text/html"]
+
+    def _repr_svg_(self):
+        from .display import mimebundle
+        return mimebundle(self, include=["image/svg+xml"])["image/svg+xml"]
+
+
 @dataclass
-class Atom:
+class Atom(_Display):
     element: str
     isotope: Optional[str] = None
     atomic_number: Optional[str] = None
@@ -81,7 +100,7 @@ class Atom:
 
 
 @dataclass
-class Bond:
+class Bond(_Display):
     kind: str = "single"
     # SMILES directional single bond (/ up, \ down) flanking a
     # stereogenic double bond — orthogonal to the kind.
@@ -97,7 +116,7 @@ class Bond:
 
 
 @dataclass
-class Group:
+class Group(_Display):
     nodes: list
     multiplicity: Optional[str] = None
     bracket: str = "paren"
@@ -123,7 +142,7 @@ class Name:
 
 
 @dataclass
-class Molecule:
+class Molecule(_Display):
     nodes: list
     coefficient: Optional[str] = None
     stereo: Optional[str] = None
@@ -213,7 +232,7 @@ CONDITION_ROLE_PREFIXES = {
 
 
 @dataclass
-class Adduct:
+class Adduct(_Display):
     """The middle-dot connective between molecules at the formula
     level (grammar v0.9.0 - CuSO4 . 5H2O hydrates). N-ary: the
     components map one-to-one onto the InChI multi-component layers;
@@ -259,7 +278,7 @@ class ReactionConditions:
 
 
 @dataclass
-class Reaction:
+class Reaction(_Display):
     reactants: list
     products: list
     arrow: str = "forward"
@@ -280,28 +299,28 @@ class Reaction:
 
 
 @dataclass
-class ReactionCascade:
+class ReactionCascade(_Display):
     steps: list
 
 
 @dataclass
-class ElectronConfiguration:
+class ElectronConfiguration(_Display):
     orbitals: list  # list[(orbital, occupancy)]
     term_symbol: Optional[tuple] = None  # (multiplicity, letter, j)
 
 
 @dataclass
-class EmbeddedMath:
+class EmbeddedMath(_Display):
     source: str
 
 
 @dataclass
-class Text:
+class Text(_Display):
     content: str
 
 
 @dataclass
-class Crystal:
+class Crystal(_Display):
     """A crystallographic cell: unit-cell parameters, space group, and
     the asymmetric-unit atoms with fractional coordinates (rs#28's
     authoritative shape). The cell parameters carry the AUTHORED
@@ -359,7 +378,7 @@ class SpectrumPeak:
 
 
 @dataclass
-class Spectrum:
+class Spectrum(_Display):
     technique: Optional[str] = None
     params: dict = field(default_factory=dict)
     peaks: list = field(default_factory=list)
@@ -376,7 +395,7 @@ class CalculationProperty:
 
 
 @dataclass
-class Calculation:
+class Calculation(_Display):
     method: Optional[str] = None
     basis: Optional[str] = None
     properties: list = field(default_factory=list)
@@ -397,7 +416,7 @@ class ZRow:
 
 
 @dataclass
-class ZMatrix:
+class ZMatrix(_Display):
     rows: list = field(default_factory=list)
 
     def diagnostic_label(self) -> str:
@@ -418,7 +437,7 @@ class MechanismStep:
 
 
 @dataclass
-class Mechanism:
+class Mechanism(_Display):
     steps: list = field(default_factory=list)
     spectators: list = field(default_factory=list)
 
@@ -427,7 +446,7 @@ class Mechanism:
 
 
 @dataclass
-class Formula:
+class Formula(_Display):
     nodes: list
 
 
