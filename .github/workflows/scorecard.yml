@@ -1,27 +1,36 @@
 name: OpenSSF Scorecard
 
 on:
+  # Re-run on every push to main so the published results (and the
+  # README badge) track main instead of the last weekly run.
+  push:
+    branches: [main]
   schedule:
     # Weekly: Monday 10:20 UTC.
     - cron: "20 10 * * 1"
   workflow_dispatch:
 
-# Scorecard inspects the repository (contents + Actions metadata) and
-# publishes its results to the OpenSSF Scorecard API and GitHub code
-# scanning (SARIF) via keyless OIDC signing.
-permissions:
-  contents: read
-  actions: read
-  security-events: write
-  id-token: write
+# Read-only by default; the scopes the analysis job needs are declared
+# on the job. The Scorecard API rejects results published by a workflow
+# whose top-level token carries write scopes, so the write scopes must
+# live at the job level only.
+permissions: read-all
 
 jobs:
   analysis:
     name: Scorecard analysis
     runs-on: ubuntu-latest
+    # Scorecard inspects the repository (contents + Actions metadata) and
+    # publishes its results to the OpenSSF Scorecard API and GitHub code
+    # scanning (SARIF) via keyless OIDC signing.
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+      id-token: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Run OpenSSF Scorecard analysis
@@ -34,13 +43,16 @@ jobs:
           # Publish results to the OpenSSF Scorecard API and GitHub code
           # scanning — the README badge and the Security tab read it.
           publish_results: true
+          # Optional: a fine-grained PAT with read access to the repo, if
+          # the default GITHUB_TOKEN is ever unsuitable.
+          # repo_token: ${{ secrets.SCORECARD_TOKEN }}
       - name: Upload SARIF artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scorecard-results
           path: results.sarif
           retention-days: 5
       - name: Upload SARIF to GitHub code scanning
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: results.sarif
