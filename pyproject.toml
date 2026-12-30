@@ -32,6 +32,9 @@ rinchi = ["chemomer>=1.1.18.2"]
 # renders AsciiMath -> MathML/LaTeX; the same optional-extra posture
 # as the InChI engine.
 math = ["plurimath>=0.1.3"]
+# Sphinx extension (the `.. asciichem::` directive): optional — docutils
+# rides Sphinx; enabling the extension in conf.py is the only trigger.
+sphinx = ["sphinx>=7"]
 
 [project.scripts]
 asciichem = "asciichem.cli:main"

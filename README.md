@@ -63,6 +63,33 @@ Sources self-register (PubChem, OPSIN, CAS Common Chemistry — CC BY-NC
 transport is injectable for offline runs, the TTL cache lives in the
 user cache dir, and one dead endpoint never poisons the fan-out.
 
+### Sphinx: the `.. asciichem::` directive
+
+The optional `asciichem.sphinx` extension renders an AsciiChem block into
+inline HTML/SVG/MathML in Sphinx HTML builds (`pip install 'asciichem[sphinx]'`):
+
+```python
+# conf.py
+extensions = ["asciichem.sphinx"]
+```
+
+```rst
+.. asciichem::
+
+   H_2O
+
+.. asciichem:: structural-svg
+
+   CH_3-CH_2-OH
+
+.. asciichem:: mathml
+
+   `K_c = 1`
+```
+
+Modes: `svg` (default), `structural-svg`, `mathml`, `html`, `text`. A
+malformed source or an unknown mode becomes a Sphinx warning, not a crash.
+
 ### Embedded math (Plurimath)
 
 Embedded math (`` `K_c = 1` ``) is likewise an optional extra — install
