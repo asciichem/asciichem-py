@@ -14,9 +14,20 @@ from asciichem.text import render
     "H_2O @name(\"water\") @cas(\"7732-18-5\")", "(R)-CH_3CH(OH)COOH",
     "N_2 + 3H_2 <=>[Fe][500C] 2NH_3",
     "A <=>[][only-below] B",
+    "A - C", "A -", "A = B", "A(-C)B",
 ])
 def test_round_trips(source):
     assert render(parse_text(source)) == source
+
+
+def test_standalone_bond_nodes_render_in_place():
+    # #119: the text formatter renders every Bond node where it stands,
+    # including a leading or trailing bond: a Molecule holding a lone
+    # bond (`A -` parses as Molecule[A], Molecule[Bond], Molecule[C]).
+    for source in ("A -", "A =", "A -> B =", "A - C", "A - - B", "A(-)B", "A(-C)B", "(-)A"):
+        model = parse_text(source)
+        assert render(model) == source
+        assert render(parse_text(render(model))) == source
 
 
 def test_below_only_conditions_keep_the_empty_above_bracket():

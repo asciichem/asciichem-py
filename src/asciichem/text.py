@@ -63,30 +63,30 @@ def _state_mark(m: Molecule) -> str:
 
 
 def _molecule_body(nodes, kinds) -> str:
+    """Every Bond node renders in place — a leading or trailing bond
+    (a Molecule holding a lone bond, e.g. `A - C` or `A -`) included.
+    The Kekule projection applies to the chain bond between the atoms
+    on either side (keyed by their positional pair)."""
     out: list[str] = []
     count = 0
-    pending: Bond | None = None
 
     def walk(nodes):
-        nonlocal count, pending
+        nonlocal count
         for node in nodes:
             if isinstance(node, Atom):
-                if pending is not None and count > 0:
-                    if pending.direction == "up":
-                        out.append("/")
-                    elif pending.direction == "down":
-                        out.append("\\")
-                    else:
-                        key = (count - 1, count)
-                        if key in kinds:
-                            out.append("=" if kinds[key] == "double" else "-")
-                        else:
-                            out.append(pending.ascii)
                 out.append(_atom(node))
                 count += 1
-                pending = None
             elif isinstance(node, Bond):
-                pending = node
+                if node.direction == "up":
+                    out.append("/")
+                elif node.direction == "down":
+                    out.append("\\")
+                else:
+                    key = (count - 1, count)
+                    if count > 0 and key in kinds:
+                        out.append("=" if kinds[key] == "double" else "-")
+                    else:
+                        out.append(node.ascii)
             elif isinstance(node, Group):
                 out.append(node.open_char)
                 walk(node.nodes)
