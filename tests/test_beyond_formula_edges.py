@@ -30,6 +30,7 @@ CASES = [
     ("spectrum[nmr]( )", "spectrum[nmr]"),
     ("spectrum[nmr]{:}", "spectrum[nmr]{\n  : \n}"),
     ("spectrum[nmr]{1.2:}", "spectrum[nmr]{\n  1.2: \n}"),
+    ("spectrum[ir]{3300\": 100 \"O-H}", "spectrum[ir]{\n  3300O-H:  \": 100 \"\n}"),
     ("calc(/)", "calc(/)"),
     ("calc(b3lyp/)", "calc(b3lyp/)"),
     ("calc(/6-31g)", "calc(/6-31g)"),
