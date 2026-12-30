@@ -41,6 +41,13 @@ class ParseError(AsciiChemError):
     pass
 
 
+class LimitError(ParseError):
+    """The input exceeded a resource limit (size or nesting depth)
+    before parsing (asciichem-rs#144). A ParseError subclass so every
+    parse-error path reports it as usual, while callers that care can
+    catch LimitError specifically."""
+
+
 class _Display:
     """Notebook rich-display mixin: Jupyter calls the duck-typed
     `_repr_*` methods on a returned object. The renderers live in

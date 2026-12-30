@@ -42,6 +42,7 @@ from .model import (Adduct, Atom, Bond, Calculation, CalculationProperty, Crysta
                     ReactionConditions, Spectrum, SpectrumPeak, Text, ZMatrix,
                     ZRow,
                     PHASES)
+from .limits import check as check_limits
 
 # The artifact entry holding the whole AsciiChem grammar.
 ENTRY = "formula"
@@ -733,6 +734,7 @@ def _parse_tree(source: str):
 
 
 def parse_text(source: str) -> Formula:
+    check_limits(source)
     raw = _parse_tree(source)
     text = source.strip()
     covered = consumed_length(raw)

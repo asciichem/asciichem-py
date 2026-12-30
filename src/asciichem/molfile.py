@@ -7,6 +7,7 @@ from __future__ import annotations
 import math
 
 from .model import Atom, Bond, Molecule, ParseError
+from .limits import check as check_limits
 from .structure import Edge, build_graph, linearize
 from .svg import _synthesize_stereo_wedges, _synthesize_stereo_wedges_mirrored
 
@@ -17,6 +18,7 @@ _BOND_STEREO = {"wedge": 1, "hash": 6}
 
 
 def parse_molfile(text: str) -> Molecule:
+    check_limits(text, nesting=False)
     lines = text.replace("\r\n", "\n").split("\n")
     if len(lines) < 5:
         raise ParseError("molfile too short")
