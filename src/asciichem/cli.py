@@ -21,8 +21,8 @@ import sys
 from typing import Optional
 
 from . import __version__
-from . import cif, citation, cml, identifiers, jcamp, linter, mhchem, quantities, resolver, wire
-from .model import (AsciiChemError, Formula, Molecule, ParseError,
+from . import cif, citation, cml, identifiers, jcamp, linter, mhchem, omml, quantities, resolver, wire
+from .model import (AsciiChemError, Formula, FormatError, Molecule, ParseError,
                     Reaction, ReactionCascade)
 from . import text as text_renderer
 from .molfile import parse_molfile, write_molfile
@@ -69,11 +69,6 @@ class _Fail(Exception):
         super().__init__(line)
         self.code = code
         self.line = line
-
-
-class FormatError(AsciiChemError):
-    """An unknown (or unshipped) convert output format - the exit-2
-    family, the reference's AsciiChem::FormatError."""
 
 
 def _failure(code: int, prefix: str, message) -> _Fail:
@@ -342,6 +337,8 @@ def _render(formula: Formula, format: str) -> str:
         return latex.render(formula)
     if format == "cif":
         return cif.write_cif(formula)
+    if format == "omml":
+        return omml.render_omml(formula)
     # An unknown or unshipped formatter is the format family (exit 2),
     # the reference's `unknown formatter` shape.
     raise FormatError(f"unknown formatter :{format}")

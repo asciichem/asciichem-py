@@ -3,7 +3,7 @@
 parse("H_2O").to_text()      canonical AsciiChem text (round-trip contract)
 parse("H_2O").to_model_json()   asciichem-model v1 wire JSON
 """
-from .model import AsciiChemError, ParseError, LimitError
+from .model import AsciiChemError, ParseError, LimitError, FormatError
 from .engine import parse_text
 from .text import render
 from .mathml import render_mathml
@@ -18,6 +18,7 @@ from .display import display
 from .cif import parse_cif, write_cif
 from .jcamp import parse_jcamp
 from .mhchem import parse_mhchem, translate_mhchem
+from .omml import render_omml
 from .spectrum_plot import render_spectrum_plot
 from .quantities import (CompositionResult, CompositionRow, MassResult,
                          OxidationAtom, OxidationElement, OxidationResult,
@@ -33,7 +34,7 @@ __all__ = ["parse_text", "from_model_json", "to_model_json", "to_wire",
            "parse_cml", "to_cml",
            "to_unicode", "display",
            "parse_cif", "write_cif", "parse_jcamp", "render_spectrum_plot",
-           "parse_mhchem", "translate_mhchem",
+           "parse_mhchem", "translate_mhchem", "render_omml", "FormatError",
            "balance", "mass", "oxidation", "format_mass", "format_oxidation",
            "species_composition", "formula_composition",
            "CompositionResult", "CompositionRow", "MassResult",

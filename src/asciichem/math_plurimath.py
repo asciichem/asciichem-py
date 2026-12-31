@@ -59,3 +59,11 @@ def latex_for_source(source: str):
     if _engine is None:
         return None
     return _engine(source, "asciimath").to_latex()
+
+
+def omml_for_source(source: str):
+    """The engine's OMML for an AsciiMath source, or None in the
+    math-less posture."""
+    if _engine is None:
+        return None
+    return _engine(source, "asciimath").to_omml()
