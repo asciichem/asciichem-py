@@ -1,16 +1,21 @@
 """SMILES ingestion and emission - the Python mirror of
-AsciiChem::Smiles. v1 subset deferrals (actionable ParseErrors):
-chirality @/@@, E/Z bond directions / \\, wildcards, bonded ring
-closures the digit form cannot carry. The writer is deterministic
-(DFS tree, single-bond continuations, order-independent token
-tie-breaks). Aromatic rings perceived from Kekule input are written
-in the canonical lowercase form."""
+AsciiChem::Smiles. Supported: chirality `@`/`@@`, E/Z bond directions
+`/` `\\`, reaction atom maps (`[C:1]` → `Atom.atom_map`), rings,
+branches, and reaction SMILES (`reactants>agents>products`, #348).
+SMARTS query features (wildcards `*`, `[#6]`, `[NX3]`, `!`, `&`, `|`,
+`,`/`;`, `$`, `~` bond, unknown element symbols, lowercase query
+letters like `[h]`) reject with an explicit ParseError containing
+`SMARTS` — never silently mis-handled as SMILES. The writer is
+deterministic (DFS tree, single-bond continuations, order-independent
+token tie-breaks). Aromatic rings perceived from Kekule input are
+written in the canonical lowercase form."""
 from __future__ import annotations
 
 import re
 
 from .model import Atom, Bond, Formula, Molecule, ParseError
 from .limits import check as check_limits
+from .periodic_table import known as known_element
 from .structure import Edge, build_graph, linearize
 from .perception import aromatic_rings, hydrogen_valence_sum, implicit_hydrogens
 
@@ -198,6 +203,10 @@ class SmilesParser:
     def read_atom(self) -> Atom:
         if self._peek() == "[":
             return self.bracket_atom()
+        if self._peek() == "*":
+            raise ParseError(
+                f"SMARTS query feature '*' (wildcard atom) is not supported "
+                f"at position {self.pos} in {self.s!r}")
         two = self.s[self.pos:self.pos + 2]
         for symbol in ORGANIC:
             if two.startswith(symbol):
@@ -223,12 +232,16 @@ class SmilesParser:
         chirality = self.read_chirality()
         hydrogens = self.hcount()
         charge = self.bracket_charge()
-        self.skip_class()
+        atom_map = self.read_atom_map()
+        if self._peek() != "]":
+            raise ParseError(
+                f"SMARTS query feature {self._peek()!r} in bracket atom is "
+                f"not supported at position {self.pos} in {self.s!r}")
         self._expect("]")
         return Atom(element=_capitalize(symbol), isotope=isotope,
                     charge=charge, chirality=chirality,
                     aromatic=True if re.match(r"[a-z]", symbol) else None,
-                    hydrogens=hydrogens)
+                    hydrogens=hydrogens, atom_map=atom_map)
 
     def bracket_symbol(self) -> str:
         two = self.s[self.pos:self.pos + 2]
@@ -243,8 +256,21 @@ class SmilesParser:
             symbol = current
             if self.pos + 1 < len(self.s) and self.s[self.pos + 1].islower():
                 symbol += self.s[self.pos + 1]
+            if not known_element(symbol):
+                raise ParseError(
+                    f"SMARTS query feature or unknown element {symbol!r} in "
+                    f"bracket atom is not supported at position {self.pos} "
+                    f"in {self.s!r}")
             self.pos += len(symbol)
             return symbol
+        if current is not None and current in "#*!&|~;,$":
+            raise ParseError(
+                f"SMARTS query feature {current!r} in bracket atom is not "
+                f"supported at position {self.pos} in {self.s!r}")
+        if current is not None and re.match(r"[a-z]", current):
+            raise ParseError(
+                f"SMARTS query feature {current!r} in bracket atom is not "
+                f"supported at position {self.pos} in {self.s!r}")
         raise ParseError(
             f"expected an element symbol at position {self.pos} in {self.s!r}")
 
@@ -281,11 +307,19 @@ class SmilesParser:
             count = None
         return f"{count}{sign}" if count and count > 0 else sign
 
-    def skip_class(self):
+    # `:n` — the reaction atom-map number (the SMILES atom class),
+    # carried on the model's Atom.atom_map and spelled `@map(n)` in
+    # the canonical AsciiChem text (#348).
+    def read_atom_map(self):
         if self._peek() != ":":
-            return
+            return None
         self.pos += 1
-        self._digits()
+        atom_map = self._digits()
+        if not atom_map:
+            raise ParseError(
+                f"expected an atom-map number after ':' at position "
+                f"{self.pos} in {self.s!r}")
+        return atom_map
 
     # Returns (kind, direction): `/' and `\\' are DIRECTIONAL SINGLE
     # bonds (SMILES E/Z stereo).
@@ -296,6 +330,10 @@ class SmilesParser:
             return ("single", "up" if ch == "/" else "down")
         kind = BOND_KINDS.get(ch)
         if not kind:
+            if ch == "~":
+                raise ParseError(
+                    f"SMARTS query feature '~' (any bond) is not supported "
+                    f"at position {self.pos} in {self.s!r}")
             raise ParseError(
                 f"expected a bond or atom at position {self.pos} in {self.s!r}")
         self.pos += 1
@@ -329,7 +367,7 @@ class SmilesParser:
 
     def _bond_start(self) -> bool:
         ch = self._peek()
-        return ch is not None and ch in "-=#$:/\\"
+        return ch is not None and ch in "-=#$:/\\~"
 
     def _digit_start(self) -> bool:
         ch = self._peek()
@@ -358,6 +396,15 @@ def _capitalize(s: str) -> str:
 def parse_smiles(smiles: str) -> Formula:
     check_limits(smiles, nesting=False)
     return SmilesParser(smiles).parse()
+
+
+def parse_smarts(source: str) -> Formula:
+    """Parses the SMILES-compatible SMARTS subset. Every SMILES form
+    parses identically; a SMARTS query feature raises ParseError
+    naming the feature (the v1 decision: reject explicitly, never
+    treat a query atom as a SMILES atom)."""
+    check_limits(source, nesting=False)
+    return SmilesParser(source).parse()
 
 
 # -- deterministic writer ---------------------------------------------------
@@ -536,6 +583,7 @@ class _DeterministicWriter:
                           and hyd > 0 and atom.element in HETERO_IMPLICIT_H)
         needs_bracket = (atom.charge is not None or atom.isotope is not None
                          or atom.hydrogens is not None or hetero_needs_h
+                         or atom.atom_map is not None
                          or (atom.element not in WRITER_ORGANIC and not lowercase)
                          or (aromatic and not lowercase))
         if not needs_bracket:
@@ -549,6 +597,8 @@ class _DeterministicWriter:
             token += "H" + (str(hyd) if hyd != 1 else "")
         if atom.charge is not None:
             token += _charge_suffix(atom.charge)
+        if atom.atom_map is not None:
+            token += f":{atom.atom_map}"
         return token + "]"
 
     def _aromatic(self, index: int) -> bool:

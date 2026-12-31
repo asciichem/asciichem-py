@@ -314,3 +314,103 @@ def test_molfile_write_truth(case):
     except EngineMissingError:
         pytest.skip("no identity engine configured")
     assert identity.inchi == case["inchi"], case["id"]
+
+
+# Structure-interchange family (suite 0.37.0, asciichem-ruby#348):
+# reaction SMILES, SMARTS, multi-record SDF, and XYZ records. Each row
+# carries exactly one source-format key (reactionSmiles, smarts, sdf,
+# or xyz) with the shared parses/roundTrip/errorIncludes contract.
+from asciichem.reaction_smiles import (parse_reaction_smiles,
+                                       write_reaction_smiles)
+from asciichem.sdf import parse_sdf, write_sdf
+from asciichem.smiles import parse_smarts
+from asciichem.xyz import parse_xyz, write_xyz
+
+
+def _reaction_smiles_fixtures():
+    return [c for c in fixtures() if isinstance(c.get("reactionSmiles"), str)]
+
+
+@pytest.mark.parametrize("case", _reaction_smiles_fixtures(), ids=lambda c: c["id"])
+def test_reaction_smiles_ingestion(case):
+    if not case["parses"]:
+        with pytest.raises(ParseError) as excinfo:
+            parse_reaction_smiles(case["reactionSmiles"])
+        for fragment in case.get("errorIncludes", []):
+            assert fragment in str(excinfo.value), case["id"]
+        return
+    reaction = parse_reaction_smiles(case["reactionSmiles"])
+    if isinstance(case.get("text"), str):
+        assert render(reaction) == case["text"], case["id"]
+    if isinstance(case.get("writtenReactionSmiles"), str):
+        assert (write_reaction_smiles(reaction)
+                == case["writtenReactionSmiles"]), case["id"]
+    if case.get("roundTrip"):
+        written = write_reaction_smiles(reaction)
+        assert render(parse_reaction_smiles(written)) == render(reaction), \
+            case["id"]
+
+
+def _smarts_fixtures():
+    return [c for c in fixtures() if isinstance(c.get("smarts"), str)]
+
+
+@pytest.mark.parametrize("case", _smarts_fixtures(), ids=lambda c: c["id"])
+def test_smarts_ingestion(case):
+    if not case["parses"]:
+        with pytest.raises(ParseError) as excinfo:
+            parse_smarts(case["smarts"])
+        for fragment in case.get("errorIncludes", []):
+            assert fragment in str(excinfo.value), case["id"]
+        return
+    formula = parse_smarts(case["smarts"])
+    if isinstance(case.get("text"), str):
+        assert render(formula) == case["text"], case["id"]
+    if case.get("roundTrip"):
+        assert render(parse_smarts(write_smiles(formula))) == render(formula), \
+            case["id"]
+
+
+def _sdf_fixtures():
+    return [c for c in fixtures() if isinstance(c.get("sdf"), str)]
+
+
+@pytest.mark.parametrize("case", _sdf_fixtures(), ids=lambda c: c["id"])
+def test_sdf_ingestion(case):
+    if not case["parses"]:
+        with pytest.raises(ParseError) as excinfo:
+            parse_sdf(case["sdf"])
+        for fragment in case.get("errorIncludes", []):
+            assert fragment in str(excinfo.value), case["id"]
+        return
+    records = parse_sdf(case["sdf"])
+    assert [render(record) for record in records] == case["texts"], case["id"]
+    if isinstance(case.get("writtenSdf"), str):
+        assert write_sdf(records) == case["writtenSdf"], case["id"]
+    if case.get("roundTrip"):
+        written = write_sdf(records)
+        assert ([render(record) for record in parse_sdf(written)]
+                == case["texts"]), case["id"]
+
+
+def _xyz_fixtures():
+    return [c for c in fixtures() if isinstance(c.get("xyz"), str)]
+
+
+@pytest.mark.parametrize("case", _xyz_fixtures(), ids=lambda c: c["id"])
+def test_xyz_ingestion(case):
+    if not case["parses"]:
+        with pytest.raises(ParseError) as excinfo:
+            parse_xyz(case["xyz"])
+        for fragment in case.get("errorIncludes", []):
+            assert fragment in str(excinfo.value), case["id"]
+        return
+    records = parse_xyz(case["xyz"])
+    assert [render(record) for record in records] == case["texts"], case["id"]
+    if isinstance(case.get("writtenXyz"), str):
+        assert write_xyz(records) == case["writtenXyz"], case["id"]
+    if case.get("roundTrip"):
+        written = (case["writtenXyz"]
+                   if isinstance(case.get("writtenXyz"), str)
+                   else write_xyz(records))
+        assert write_xyz(parse_xyz(written)) == written, case["id"]

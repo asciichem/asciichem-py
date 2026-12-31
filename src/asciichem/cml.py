@@ -101,6 +101,7 @@ ATOM_FIELDS: list[tuple[str, str]] = [
     # The SMILES parity mark rides as stored TH1/TH2 (the wire carries
     # the mark, not derived R/S).
     ("chirality", "atomParity"),
+    ("atom_map", "atomMap"),
 ]
 
 # Top-level channel element names (the registry order follows the
@@ -877,6 +878,7 @@ def _read_atom(element: _XNode) -> _RestoredAtom:
                                if radical is not None else None),
             ring_closures=element.attr_ns(ACI_NAMESPACE, "ringClosures"),
             chirality=element.attr_ns(ACI_NAMESPACE, "atomParity"),
+            atom_map=element.attr_ns(ACI_NAMESPACE, "atomMap"),
         ))
 
 

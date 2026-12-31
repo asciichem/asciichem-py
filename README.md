@@ -145,7 +145,8 @@ Untrusted input is capped before the parser runs (issue
 
 A violation raises `LimitError` (a `ParseError` subclass) with the message
 `input limit exceeded: ...`. The nesting scan skips quoted text and backtick
-math; SMILES and molfile inputs are size-capped only.
+math; SMILES, reaction SMILES, SMARTS, molfile, SDF, and XYZ inputs are
+size-capped only.
 
 The resolver transport (`NetFetch` in `asciichem.resolver.adapter`) is
 HTTPS-only, follows at most `MAX_REDIRECTS` redirect hops (a no-redirect
@@ -327,6 +328,64 @@ parse("Zn(s) | Zn^2+(aq) || Cu^2+(aq) | Cu(s)") # Cell with HalfCell sides
   electrons/cells through the `aci:` text channel and reaction electrons
   as atom-less molecules titled `electron`.
 
+## Structure interchange: atom maps, reaction SMILES, SDF, XYZ
+
+Grammar v0.13.0 (asciichem-grammar#348) adds the reaction atom-map
+annotation `@map(n)`, and the interchange grammars of
+asciichem-ruby#348 ride the same semantic model:
+
+```python
+from asciichem import (parse_text, to_model_json, parse_reaction_smiles,
+                       write_reaction_smiles, parse_smarts, parse_sdf,
+                       write_sdf, parse_xyz, write_xyz)
+from asciichem.smiles import parse_smiles, write_smiles
+from asciichem.text import render
+
+mapped = parse_smiles("[C:1]O")
+render(mapped)                         # "C@map(1)-O"
+to_model_json(parse_text("C@map(1)"))  # atomMap: "1" on the atom
+
+# Reaction SMILES: reactants>agents>products (agents ride the above condition)
+reaction = parse_reaction_smiles("[CH3:1][OH:2]>>[CH3:1]O")
+write_reaction_smiles(reaction)        # "[CH3:1][OH:2]>>[CH3:1]O"
+render(parse_reaction_smiles("CCO>O>C=O"))  # "C-C-O ->[O] C=O"
+
+# SMARTS: the SMILES-compatible subset parses; query features reject explicitly
+parse_smarts("CC(=O)O")
+parse_smarts("*CC")                    # raises ParseError (SMARTS query feature '*')
+
+# Multi-record SDF ($$$$-delimited molblocks) and XYZ coordinate records
+records = parse_sdf(sdf_text)          # [Formula, ...]
+sdf = write_sdf(records)               # molblocks each ended by $$$$
+coords = parse_xyz(xyz_text)           # [Formula, ...] (x2/y2/z2)
+xyz = write_xyz(coords)                # canonical XYZ records
+```
+
+- **Atom maps**: SMILES bracket `:n` ↔ `Atom.atom_map` ↔ text `@map(n)`
+  ↔ wire `atomMap` ↔ CML `aci:atomMap`. `:` without digits rejects
+  (`atom-map number`); the writer brackets mapped atoms and emits `:n`.
+- **Reaction SMILES**: forward reactions only; the agents section becomes
+  the above-arrow condition text (the canonical AsciiChem spelling of the
+  agent molecules joined by ` . `). Below-arrow conditions, non-forward
+  arrows, stoichiometric coefficients, and phase or state marks have no
+  reaction SMILES form and raise.
+- **SMARTS**: the SMILES-compatible subset parses identically to SMILES;
+  query features (`*`, `[#6]`, `[NX3]`, `!`, `&`, `|`, `,`, `;`, `$`,
+  `~`, unknown element symbols, lowercase query letters like `[h]`) raise
+  an explicit `ParseError` naming `SMARTS` — never silently parsed as
+  SMILES.
+- **SDF**: `$$$$`-delimited V2000 molblocks; parse returns one `Formula`
+  per record, the writer accepts a `Molecule`, `Formula`, or list of
+  either and ends each record with `$$$$`.
+- **XYZ**: atom-count line, comment line, and `Element x y z` lines; parse
+  returns one `Formula` per record with atoms carrying `x2`/`y2`/`z2`
+  floats and no bonds; canonical output writes six decimals with a blank
+  comment line and `0.000000` for atoms without coordinates.
+- **CLI**: `--from smiles` auto-detects `>` as reaction SMILES;
+  `--from reaction-smiles|reaction_smiles|smarts|sdf|xyz` selects the
+  grammar explicitly; `-t reaction-smiles|sdf|xyz` emits it. Multi-record
+  parse results render one record per output line/block.
+
 ## Conformance claim
 
 Verified in CI against the [asciichem-tests](https://github.com/asciichem/asciichem-tests)
@@ -341,6 +400,7 @@ schemas (both cloned as siblings):
 | L3 | 100% — `@`/`@@` chirality, directional bonds; every stereo fixture |
 | SMILES | 100% — ingestion + deterministic emission, every `structure/smiles/*` fixture |
 | molfile | 100% — V2000 ingestion + emission, every `structure/molfile/*` fixture |
+| structure interchange | 100% — reaction SMILES, SMARTS rejection, multi-record SDF, and XYZ fixtures (suite 0.37.0) |
 | L2 (MathML goldens) | 100% — byte-identical against the corpus goldens; embedded-math rows are `referenceRender` (they embed the reference's Plurimath output): the `plurimath-posture` CI job installs `plurimath` and renders them live through it, while the default math-less posture skips them — a posture, not a failure |
 | linter | 100% — every engine-independent case plus this run's engine posture (suite 0.11.0); CI runs both postures (no-engine and rdkit) |
 | resolver | 100% — recorded-source replay, provenance, TTL caching, per-source failure isolation (suite 0.11.0) |

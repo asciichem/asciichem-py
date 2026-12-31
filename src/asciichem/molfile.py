@@ -138,8 +138,13 @@ def write_molfile(molecule: Molecule, name: str = "") -> str:
             y = (source.y2 or 0.0) + 0.75 * carrier[1]
         else:
             placed = positions[index] if index < len(positions) else None
-            x = atom.x2 or (placed.x if placed else 0.0)
-            y = atom.y2 or (placed.y if placed else 0.0)
+            # Authored coordinates win, including an exact 0.0 (a
+            # truthiness check would discard it and shift the atom to
+            # the layout position - the SDF round-trip caught this).
+            x = (atom.x2 if atom.x2 is not None
+                 else (placed.x if placed else 0.0))
+            y = (atom.y2 if atom.y2 is not None
+                 else (placed.y if placed else 0.0))
         coords.append((x, y))
 
     # One wedge per chiral atom, on its first bond, oriented

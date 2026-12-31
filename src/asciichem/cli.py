@@ -26,7 +26,10 @@ from .model import (AsciiChemError, Formula, FormatError, Molecule, ParseError,
                     Reaction, ReactionCascade)
 from . import text as text_renderer
 from .molfile import parse_molfile, write_molfile
-from .smiles import parse_smiles, write_smiles
+from .reaction_smiles import parse_reaction_smiles, write_reaction_smiles
+from .sdf import parse_sdf, write_sdf
+from .smiles import parse_smarts, parse_smiles, write_smiles
+from .xyz import parse_xyz, write_xyz
 
 # The convert output formats (the help line's list - the reference's
 # desc text, pinned by the corpus `tree` case).
@@ -116,7 +119,8 @@ def _build_parser() -> argparse.ArgumentParser:
     convert.add_argument("-i", "--input", help="Source text (or '-' for stdin)")
     convert.add_argument("-f", "--file", help="Read source from a file")
     convert.add_argument("--from", dest="from_grammar", default="asciichem",
-                         help="Input grammar: asciichem|smiles|molfile")
+                         help="Input grammar: asciichem|smiles|reaction-smiles|"
+                              "smarts|molfile|sdf|xyz|cif|jcamp|mhchem")
     convert.add_argument("-t", "--format", default="mathml",
                          help="Output format")
 
@@ -250,27 +254,38 @@ def _source_text(input_: Optional[str], file: Optional[str]) -> str:
     return input_
 
 
-def _ingest(source: str, from_grammar: str) -> Formula:
+def _ingest(source: str, from_grammar: str) -> list[Formula]:
     """One ingestion point per input grammar (TODO.v2 09): every
     grammar funnels into the same model, so every output format works
-    regardless of the input language. Molfile input may be a path."""
+    regardless of the input language. Multi-record grammars (SDF, XYZ)
+    return one Formula per record. Molfile input may be a path."""
     import os
 
     if from_grammar == "asciichem":
         from .engine import parse_text
-        return parse_text(source)
+        return [parse_text(source)]
     if from_grammar == "smiles":
-        return parse_smiles(source)
+        if ">" in source:
+            return [Formula(nodes=[parse_reaction_smiles(source)])]
+        return [parse_smiles(source)]
+    if from_grammar in ("reaction-smiles", "reaction_smiles"):
+        return [Formula(nodes=[parse_reaction_smiles(source)])]
+    if from_grammar == "smarts":
+        return [parse_smarts(source)]
     if from_grammar == "molfile":
         text = (open(source, encoding="utf-8").read()
                 if os.path.isfile(source) else source)
-        return Formula(nodes=[parse_molfile(text)])
+        return [Formula(nodes=[parse_molfile(text)])]
+    if from_grammar == "sdf":
+        return parse_sdf(source)
+    if from_grammar == "xyz":
+        return parse_xyz(source)
     if from_grammar == "cif":
-        return cif.parse_cif(source)
+        return [cif.parse_cif(source)]
     if from_grammar in ("jcamp", "jdx"):
-        return jcamp.parse_jcamp(source)
+        return [jcamp.parse_jcamp(source)]
     if from_grammar == "mhchem":
-        return mhchem.parse_mhchem(source)
+        return [mhchem.parse_mhchem(source)]
     raise ParseError(f"unknown --from grammar: {from_grammar}")
 
 
@@ -295,8 +310,8 @@ def _molecules_in(formula: Formula) -> list:
 def _cmd_convert(args, out, err) -> None:
     source = _source_text(args.input, args.file)
     try:
-        formula = _ingest(source, args.from_grammar)
-        rendered = _render(formula, args.format)
+        records = _ingest(source, args.from_grammar)
+        rendered = [_render(record, args.format) for record in records]
     except FormatError as exc:
         raise _failure(2, "Format error: ", exc) from exc
     except ParseError as exc:
@@ -306,7 +321,8 @@ def _cmd_convert(args, out, err) -> None:
         # construct outside the subset) ride the parse family - the
         # reference's convert maps every non-format failure to exit 1.
         raise _failure(1, "Parse error: ", exc) from exc
-    _emit(out, rendered)
+    for output in rendered:
+        _emit(out, output)
 
 
 def _render(formula: Formula, format: str) -> str:
@@ -326,11 +342,17 @@ def _render(formula: Formula, format: str) -> str:
         return cml.to_cml(formula)
     if format == "smiles":
         return write_smiles(formula)
+    if format == "reaction-smiles":
+        return write_reaction_smiles(formula)
     if format == "molfile":
         for node in formula.nodes:
             if isinstance(node, Molecule):
                 return write_molfile(node, "")
         raise ParseError("molfile output needs a molecule")
+    if format == "sdf":
+        return write_sdf(formula)
+    if format == "xyz":
+        return write_xyz(formula)
     if format == "html":
         return html.render(formula)
     if format == "latex":
@@ -535,8 +557,10 @@ def _cmd_identity(args, out, err) -> None:
         else:
             raise
     try:
-        formula = _ingest(source, args.from_grammar)
-        molecules = _molecules_in(formula)
+        records = _ingest(source, args.from_grammar)
+        molecules = []
+        for formula in records:
+            molecules.extend(_molecules_in(formula))
         if len(molecules) != 1:
             raise AsciiChemError(
                 f"identity derivation needs exactly one molecule, "

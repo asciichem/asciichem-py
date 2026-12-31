@@ -88,6 +88,8 @@ def to_wire(node) -> dict:
             wire["chirality"] = node.chirality
         if node.hydrogens is not None:
             wire["hydrogens"] = node.hydrogens
+        if (atom_map := _digits_or_none(node.atom_map)) is not None:
+            wire["atomMap"] = atom_map
         return wire
     if isinstance(node, Bond):
         # kind is always emitted: the reference implementation does,
@@ -382,7 +384,8 @@ def _from_node(wire) -> Node:
                     radical_electrons=wire.get("radicalElectrons"),
                     ring_closures=wire.get("ringClosures"),
                     aromatic=wire.get("aromatic"), hydrogens=wire.get("hydrogens"),
-                    chirality=wire.get("chirality"))
+                    chirality=wire.get("chirality"),
+                    atom_map=wire.get("atomMap"))
     if kind == "bond":
         return Bond(wire.get("kind", "single"), direction=wire.get("direction"))
     if kind == "group":

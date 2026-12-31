@@ -19,12 +19,16 @@ from .cif import parse_cif, write_cif
 from .jcamp import parse_jcamp
 from .mhchem import parse_mhchem, translate_mhchem
 from .omml import render_omml
+from .reaction_smiles import parse_reaction_smiles, write_reaction_smiles
+from .sdf import parse_sdf, write_sdf
+from .smiles import parse_smarts
 from .spectrum_plot import render_spectrum_plot
 from .quantities import (CompositionResult, CompositionRow, MassResult,
                          OxidationAtom, OxidationElement, OxidationResult,
                          QuantitiesError, balance, format_mass,
                          format_oxidation, formula_composition, mass,
                          oxidation, species_composition)
+from .xyz import parse_xyz, write_xyz
 
 __version__ = "1.2.20.8"
 __all__ = ["parse_text", "from_model_json", "to_model_json", "to_wire",
@@ -35,6 +39,8 @@ __all__ = ["parse_text", "from_model_json", "to_model_json", "to_wire",
            "to_unicode", "display",
            "parse_cif", "write_cif", "parse_jcamp", "render_spectrum_plot",
            "parse_mhchem", "translate_mhchem", "render_omml", "FormatError",
+           "parse_reaction_smiles", "write_reaction_smiles", "parse_smarts",
+           "parse_sdf", "write_sdf", "parse_xyz", "write_xyz",
            "balance", "mass", "oxidation", "format_mass", "format_oxidation",
            "species_composition", "formula_composition",
            "CompositionResult", "CompositionRow", "MassResult",
