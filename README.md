@@ -191,6 +191,39 @@ asciichem oxidation -i "H_2SO_4" [--json]
 The CLI `--json` payload keys match the Ruby reference (`mass_fraction`,
 `oxidation_state`, `by_element`, ...).
 
+## CIF interchange
+
+CIF (IUCr Crystallographic Information File) import and export for the
+`crystal[...]` model (issue
+[asciichem-ruby#346](https://github.com/asciichem/asciichem-ruby/issues/346)):
+
+```python
+from asciichem import parse_cif, write_cif
+
+formula = parse_cif(cif_text)   # Formula with one Crystal per data_ block
+write_cif(formula)              # minimal deterministic CIF (one block per crystal)
+```
+
+```sh
+asciichem convert -f nacl.cif --from cif -t text
+asciichem convert -i "crystal[NaCl](a=5.64,sg=Fm-3m){Na@f(0,0,0)}" -t cif
+```
+
+- **Import** reads `data_<name>` blocks, cell tags (`_cell_length_a/b/c`,
+  `_cell_angle_alpha/beta/gamma`, with standard uncertainties like `5.640(2)`
+  dropped), the space group (`_symmetry_space_group_name_H-M`, then
+  `_space_group_name_H-M_alt`, `_space_group_IT_number`,
+  `_symmetry_Int_Tables_number`), and `_atom_site_*` loops
+  (`_atom_site_label`, `_atom_site_type_symbol`, `_atom_site_fract_x/_y/_z`,
+  optional `_atom_site_occupancy`) into `@f(x,y,z)` atoms, keeping the label
+  as `@t("Na1")`. `#` comments, quoted values and `;` text fields are
+  handled; non-atom-site loops are skipped; multiple `data_` blocks become
+  multiple `Crystal` nodes. Malformed input raises `ParseError` with the line
+  number.
+- **Export** writes cell tags, the space group (quoted when needed), and an
+  atom-site loop with fractional coordinates; `crystal → CIF → parse_cif`
+  reproduces the same model.
+
 ## Conformance claim
 
 Verified in CI against the [asciichem-tests](https://github.com/asciichem/asciichem-tests)
