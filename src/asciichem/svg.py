@@ -22,8 +22,10 @@ from .model import (Adduct,
     Reaction,
     ReactionCascade,
     STEREO_LETTER,
+    Spectrum,
     Text,
     PHASE_SPELLINGS)
+from .spectrum_plot import render_spectrum_plot
 from .text import render as render_text
 
 FONT_SIZE = 15.0
@@ -84,7 +86,13 @@ def render_structural_svg(formula) -> str:
 
 
 def render_svg(node) -> str:
-    """Linear (typographic) SVG of any node."""
+    """Linear (typographic) SVG of any node; a Spectrum renders as its
+    stick plot (node-type dispatch)."""
+    if isinstance(node, Spectrum):
+        return render_spectrum_plot(node)
+    if (isinstance(node, Formula) and len(node.nodes) == 1
+            and isinstance(node.nodes[0], Spectrum)):
+        return render_spectrum_plot(node.nodes[0])
     return _linear_document([_segments_for(node)])
 
 

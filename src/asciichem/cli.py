@@ -21,7 +21,7 @@ import sys
 from typing import Optional
 
 from . import __version__
-from . import cif, citation, cml, identifiers, linter, quantities, resolver, wire
+from . import cif, citation, cml, identifiers, jcamp, linter, quantities, resolver, wire
 from .model import (AsciiChemError, Formula, Molecule, ParseError,
                     Reaction, ReactionCascade)
 from . import text as text_renderer
@@ -272,6 +272,8 @@ def _ingest(source: str, from_grammar: str) -> Formula:
         return Formula(nodes=[parse_molfile(text)])
     if from_grammar == "cif":
         return cif.parse_cif(source)
+    if from_grammar in ("jcamp", "jdx"):
+        return jcamp.parse_jcamp(source)
     raise ParseError(f"unknown --from grammar: {from_grammar}")
 
 
