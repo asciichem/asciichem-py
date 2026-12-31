@@ -12,6 +12,11 @@ from .model import LimitError
 
 # 1 MiB of UTF-8 source.
 MAX_INPUT_BYTES = 1_048_576
+# 1 MiB ceiling on any resolver HTTP response body (and the cache
+# entries written from one): the same ceiling as the parser input.
+MAX_RESPONSE_BYTES = 1_048_576
+# Resolver HTTP redirect hops (HTTPS only).
+MAX_REDIRECTS = 3
 # Nested `(` / `[` / `{` levels outside quoted text and backtick math.
 # 32 is ~3x the corpus maximum (10) and below every runtime's recursion
 # ceiling (Python ~52, Ruby ~64; Rust parses deeper than its inline

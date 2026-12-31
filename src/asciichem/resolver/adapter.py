@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
-from typing import Optional, Protocol
+from typing import Any, Optional, Protocol
 
+from ..limits import MAX_REDIRECTS, MAX_RESPONSE_BYTES
 from ..model import AsciiChemError
 from .cache import Cache
 from .substance import Provenance, Substance
@@ -80,41 +82,73 @@ class Adapter:
         return None
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Return every 3xx response to the caller (as HTTPError) so the
+    transport enforces its own redirect hop cap and HTTPS-only rule."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def read_capped(response: Any, limit: int = MAX_RESPONSE_BYTES) -> str:
+    """Read a response body, raising when it exceeds the ceiling
+    (asciichem-rs#144): the declared Content-Length is checked first,
+    then the body is read at most limit + 1 bytes. Public so the
+    boundary is testable without a live socket."""
+    declared = response.headers.get("Content-Length")
+    if declared is not None and declared.isdigit() and int(declared) > limit:
+        raise AsciiChemError(
+            f"resolver response exceeds the {limit}-byte limit")
+    data = response.read(limit + 1)
+    if len(data) > limit:
+        raise AsciiChemError(
+            f"resolver response exceeds the {limit}-byte limit")
+    return data.decode("utf-8")
+
+
 class NetFetch:
-    """Minimal stdlib HTTP transport: GET with at most three
-    redirects, 5s connect / 10s read timeouts, one request per
-    resolution. 404 answers None (not-found); any other non-success
-    raises AsciiChemError (the per-source isolation owns the
-    skip)."""
+    """Minimal stdlib HTTP transport: GET with at most MAX_REDIRECTS
+    redirects, 5s connect / 10s read timeouts, HTTPS only, and a
+    MAX_RESPONSE_BYTES response ceiling (asciichem-rs#144). 404
+    answers None (not-found); any other non-success raises
+    AsciiChemError (the per-source isolation owns the skip)."""
+
+    def __init__(self, opener: Any = None):
+        self._opener = opener or urllib.request.build_opener(_NoRedirect)
 
     def get(self, url: str, headers: Optional[dict] = None,
-            limit: int = 3) -> Optional[str]:
-        if limit == 0:
-            raise AsciiChemError("too many redirects")
+            limit: int = MAX_REDIRECTS) -> Optional[str]:
+        if urllib.parse.urlsplit(url).scheme != "https":
+            raise AsciiChemError(f"resolver URLs must be https: {url}")
         merged = {"User-Agent": "asciichem-resolver"}
         if headers:
             merged.update(headers)
         request = urllib.request.Request(url, headers=merged)
         try:
-            response = urllib.request.urlopen(
-                request, timeout=10)  # noqa: S310 - https sources only
+            response = self._opener.open(request, timeout=10)
         except urllib.error.HTTPError as exc:
-            if exc.code == 404:
-                return None
-            raise AsciiChemError(f"HTTP {exc.code}: {exc.reason}") from exc
+            return self._http_error(exc, url, headers, limit)
         except (urllib.error.URLError, OSError) as exc:
             raise AsciiChemError(f"request failed: {exc}") from exc
-        if 300 <= response.status < 400:
-            location = response.headers.get("Location")
-            response.close()
-            if not location:
-                raise AsciiChemError("redirect without a location")
-            from urllib.parse import urljoin
-            return self.get(urljoin(url, location), headers, limit - 1)
-        if 200 <= response.status < 300:
-            return response.read().decode("utf-8")
-        response.close()
+        with response:
+            if 200 <= response.status < 300:
+                return read_capped(response)
         raise AsciiChemError(f"HTTP {response.status}")
+
+    def _http_error(self, exc: urllib.error.HTTPError, url: str,
+                    headers: Optional[dict], limit: int) -> Optional[str]:
+        if exc.code == 404:
+            return None
+        if 300 <= exc.code < 400:
+            location = exc.headers.get("Location") if exc.headers else None
+            if getattr(exc, "fp", None) is not None:
+                exc.close()
+            if limit == 0:
+                raise AsciiChemError("too many redirects") from None
+            if not location:
+                raise AsciiChemError("redirect without a location") from None
+            return self.get(urllib.parse.urljoin(url, location), headers, limit - 1)
+        raise AsciiChemError(f"HTTP {exc.code}: {exc.reason}") from exc
 
 
 def _utcnow() -> str:
