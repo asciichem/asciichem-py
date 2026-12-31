@@ -219,8 +219,15 @@ def to_wire(node) -> dict:
                 step = {"label": s.label,
                         "reaction": to_wire(inner.nodes[0])}
                 if s.flows:
-                    step["flows"] = [{"source": f.source, "target": f.target}
-                                     for f in s.flows]
+                    flows = []
+                    for f in s.flows:
+                        flow = {"source": f.source, "target": f.target}
+                        if f.source_map is not None:
+                            flow["sourceAtomMap"] = f.source_map
+                        if f.target_map is not None:
+                            flow["targetAtomMap"] = f.target_map
+                        flows.append(flow)
+                    step["flows"] = flows
                 steps.append(step)
             wire["steps"] = steps
         if node.spectators:
@@ -442,7 +449,9 @@ def _from_node(wire) -> Node:
         steps = []
         for s in wire.get("steps", []):
             reaction = render(_from_node(s["reaction"]))
-            flows = [MechanismFlow(f["source"], f["target"])
+            flows = [MechanismFlow(f["source"], f["target"],
+                                   f.get("sourceAtomMap"),
+                                   f.get("targetAtomMap"))
                      for f in s.get("flows", [])]
             steps.append(MechanismStep(s["label"], reaction, flows))
         spectators = [render(_from_node(sp))

@@ -480,8 +480,15 @@ class ZMatrix(_Display):
 
 @dataclass
 class MechanismFlow:
+    # `source` / `target` always carry the canonical endpoint text
+    # (`:N` or the verbatim string); `source_map` / `target_map` carry
+    # the atom-map digits when the endpoint is a map reference `:N`
+    # (the #348 atom map annotation's number), binding the electron
+    # flow to the mapped atom for reaction-centre validation (#351).
     source: str
     target: str
+    source_map: Optional[str] = None
+    target_map: Optional[str] = None
 
 
 @dataclass

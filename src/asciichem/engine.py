@@ -642,8 +642,20 @@ def split_mechanism_step(label: str, value: str):
                 raise ParseError(
                     f"mechanism step {label!r} has a malformed flow: {arrow!r} "
                     '(expected "SOURCE > TARGET")')
-            flows.append(MechanismFlow(source, target))
+            source_text, source_map = parse_flow_endpoint(source)
+            target_text, target_map = parse_flow_endpoint(target)
+            flows.append(MechanismFlow(source_text, target_text,
+                                       source_map, target_map))
     return reaction, flows
+
+
+def parse_flow_endpoint(text: str):
+    """`:N` is an atom-map reference (digit string); any other
+    endpoint stays verbatim."""
+    match = re.fullmatch(r":(\d+)", text)
+    if match:
+        return f":{match.group(1)}", match.group(1)
+    return text, None
 
 
 def build_crystal(name, params_raw, body) -> Crystal:
