@@ -34,7 +34,7 @@ from .xyz import parse_xyz, write_xyz
 # The convert output formats (the help line's list - the reference's
 # desc text, pinned by the corpus `tree` case).
 CONVERT_FORMATS = ("mathml|text|html|latex|svg|structural-svg|"
-                   "model-json|cml|smiles|molfile|helm")
+                   "model-json|cml|smiles|molfile")
 
 # The command registry - the single source for the dispatch and for
 # `tree` (one source of truth for names and help texts). Order is the
