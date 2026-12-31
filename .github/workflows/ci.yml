@@ -12,7 +12,7 @@ env:
   # floating. Bump these lines deliberately with each release (the
   # tag carries what changed).
   CORPUS_REF: v0.37.0
-  MODEL_REF: v0.13.0
+  MODEL_REF: v0.13.1
 
 jobs:
   # 3.16-dev is the canary leg (#101): informational (continue-on-error),
