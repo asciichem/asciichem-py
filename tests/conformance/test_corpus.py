@@ -253,6 +253,39 @@ def test_l2_latex_golden(case):
     assert render_latex(parse_text(case["input"])) == case["latex"], case["id"]
 
 
+# OMML goldens (#350): byte-exact embedded-math output through the
+# Plurimath engine (referenceRender rows skip in the math-less
+# posture).
+@pytest.mark.parametrize("case", _render_golden_fixtures("omml"), ids=lambda c: c["id"])
+def test_l2_omml_golden(case):
+    from asciichem.omml import render_omml
+    assert render_omml(parse_text(case["input"])) == case["omml"], case["id"]
+
+
+# JATS goldens (#350): byte-exact where runtime-independent, and
+# structural substring expectations where the embedded SVG payload
+# is implementation-specific.
+def jats_fixtures():
+    return [
+        c
+        for c in fixtures()
+        if ("jats" in c or "jatsIncludes" in c)
+        and (not c.get("referenceRender") or MATH_POSTURE)
+    ]
+
+
+@pytest.mark.parametrize("case", jats_fixtures(), ids=lambda c: c["id"])
+def test_jats_golden(case):
+    from asciichem.jats import render_jats
+    xml = render_jats(parse_text(case["input"]))
+    if "jats" in case:
+        assert xml == case["jats"], case["id"]
+    for fragment in case.get("jatsIncludes", []):
+        assert fragment in xml, f'{case["id"]}: {xml!r} missing {fragment!r}'
+    for fragment in case.get("jatsOmits", []):
+        assert fragment not in xml, f'{case["id"]}: {xml!r} contains {fragment!r}'
+
+
 # L3: CML round-trip - parse -> CML wire -> parse -> canonical text
 # equals the input (the three-way contract; the wire carries the
 # aci: extension channels for what plain CML does not cover).

@@ -21,7 +21,7 @@ import sys
 from typing import Optional
 
 from . import __version__
-from . import cif, citation, cml, identifiers, jcamp, linter, mhchem, omml, quantities, resolver, wire
+from . import cif, citation, cml, identifiers, jcamp, jats, linter, mhchem, omml, quantities, resolver, wire
 from .model import (AsciiChemError, Formula, FormatError, Molecule, ParseError,
                     Reaction, ReactionCascade)
 from . import text as text_renderer
@@ -363,6 +363,8 @@ def _render(formula: Formula, format: str) -> str:
         return cif.write_cif(formula)
     if format == "omml":
         return omml.render_omml(formula)
+    if format == "jats":
+        return jats.render_jats(formula)
     # An unknown or unshipped formatter is the format family (exit 2),
     # the reference's `unknown formatter` shape.
     raise FormatError(f"unknown formatter :{format}")
