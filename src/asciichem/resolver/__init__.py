@@ -29,15 +29,19 @@ from typing import Optional
 from ..model import AsciiChemError
 from .adapter import Adapter, Fetch, NetFetch
 from .cache import Cache
+from .chebi import Chebi
+from .chembl import Chembl
 from .common_chemistry import CommonChemistry
 from .opsin import Opsin
 from .pubchem import PubChem
 from .substance import Identifier, Property, Provenance, Substance
+from .wikidata import Wikidata
 
 __all__ = ["Adapter", "Fetch", "NetFetch", "Cache", "CommonChemistry",
-           "Opsin", "PubChem", "Identifier", "Property", "Provenance",
-           "Substance", "ResolverConflict", "adapters", "register",
-           "resolve", "resolve_all", "resolve_checked"]
+           "Opsin", "PubChem", "Wikidata", "Chebi", "Chembl", "Identifier",
+           "Property", "Provenance", "Substance", "ResolverConflict",
+           "adapters", "register", "resolve", "resolve_all",
+           "resolve_checked"]
 
 
 class ResolverConflict(AsciiChemError):
@@ -97,10 +101,30 @@ def resolve_all(*, value: str, convention: str,
     return results
 
 
-def resolve(**kwargs) -> Optional[Substance]:
-    """First answering source wins."""
-    results = resolve_all(**kwargs)
-    return results[0] if results else None
+def resolve(*, value: str, convention: str,
+            sources=None, fetch: Optional[Fetch] = None,
+            cache: Optional[Cache] = None, refresh: bool = False,
+            now=None, registry: Optional[dict] = None) -> Optional[Substance]:
+    """First answering source wins, in registration order: stops at the
+    first hit so a single-source lookup does not query every other
+    registered source. A source-level failure still falls through to
+    the next source."""
+    source_registry = registry if registry is not None else adapters
+    selected = (_select(source_registry, sources)
+                if sources is not None else list(source_registry.values()))
+    for adapter_class in selected:
+        adapter = adapter_class()
+        if not adapter.supports(convention):
+            continue
+        try:
+            substance = adapter.resolve(value=value, convention=convention,
+                                        fetch=fetch, cache=cache,
+                                        refresh=refresh, now=now)
+        except AsciiChemError:
+            continue
+        if substance is not None:
+            return substance
+    return None
 
 
 def resolve_checked(**kwargs) -> Optional[Substance]:
@@ -122,7 +146,12 @@ def resolve_checked(**kwargs) -> Optional[Substance]:
 # Every shipped source self-registers at import (the Ruby autoload
 # class-body order). CommonChemistry is CC BY-NC 4.0 and default-on
 # per the maintainer decision of 2026-11-11; callers that need
-# NC-free resolution limit sources explicitly.
+# NC-free resolution limit sources explicitly. The shipped precedence
+# is PubChem first (the default source), then OPSIN, Common
+# Chemistry, and the additional registries (#349).
 register("pubchem", PubChem)
 register("opsin", Opsin)
 register("common_chemistry", CommonChemistry)
+register("wikidata", Wikidata)
+register("chebi", Chebi)
+register("chembl", Chembl)

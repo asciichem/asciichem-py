@@ -5,11 +5,12 @@ errors at 1, and `tree`'s reference shape. `run` is the seam: every
 case dispatches in-process over captured streams."""
 import io
 import json
+from pathlib import Path
 
 import pytest
 
 import asciichem
-from asciichem import cli
+from asciichem import cli, resolver
 
 
 def invoke(*argv):
@@ -308,3 +309,83 @@ def test_identity_derives_and_prints_the_inchi():
         assert len(lines[1]) == 27  # the InChIKey shape
     finally:
         set_engine(previous)
+
+
+# -- cite / resolve formats and new sources (#349) ---------------------------
+
+PUBCHEM_ASPIRIN = {
+    "PropertyTable": {"Properties": [{
+        "CID": 2244,
+        "CanonicalSMILES": "CC(=O)OC1=CC=CC=C1C(=O)O",
+        "MolecularFormula": "C9H8O4",
+        "MolecularWeight": "180.16",
+        "IUPACName": "2-acetyloxybenzoic acid",
+        "InChI": "InChI=1S/C9H8O4/c1-6(10)13-8-5-3-2-4-7(8)9(11)12/h2-5H,1H3,(H,11,12)",
+        "InChIKey": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
+    }]}}
+
+
+class RecordedFetch:
+    def __init__(self, body):
+        self.body = body if isinstance(body, str) else json.dumps(body)
+
+    def get(self, url, headers=None):
+        return self.body
+
+
+def seed_cli_cache(monkeypatch, tmp_path, source, convention, value, body):
+    """Seeds the default resolver cache (XDG_CACHE_HOME redirected to
+    tmp_path) through the real adapter, so the CLI path answers from
+    the cache without touching the network."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    cache = resolver.Cache()
+    substance = resolver.adapters[source]().resolve(
+        value=value, convention=convention, fetch=RecordedFetch(body),
+        cache=cache, now="2026-01-05T09:30:00Z")
+    assert substance is not None
+
+
+def test_cite_emits_bibtex_csl_and_ris_formats(monkeypatch, tmp_path):
+    seed_cli_cache(monkeypatch, tmp_path, "pubchem", "name", "aspirin",
+                   PUBCHEM_ASPIRIN)
+    code, out, _ = invoke("cite", "--name", "aspirin",
+                          "--format", "bibtex")
+    assert code == 0
+    assert out.startswith("@misc{BSYNRYMUTXBXSQ-UHFFFAOYSA-N,\n")
+    code, out, _ = invoke("cite", "--name", "aspirin", "-t", "csl")
+    assert code == 0
+    assert json.loads(out)["type"] == "dataset"
+    code, out, _ = invoke("cite", "--name", "aspirin", "-t", "ris")
+    assert code == 0
+    assert out.startswith("TY  - DATA\n")
+    # The default stays Relaton XML.
+    code, out, _ = invoke("cite", "--name", "aspirin")
+    assert code == 0
+    assert 'type="dataset"' in out
+
+
+def test_cite_rejects_an_unknown_format(monkeypatch, tmp_path):
+    seed_cli_cache(monkeypatch, tmp_path, "pubchem", "name", "aspirin",
+                   PUBCHEM_ASPIRIN)
+    code, _, err = invoke("cite", "--name", "aspirin", "-t", "endnote")
+    assert code == 4
+    assert err.startswith("Cite error: ")
+    assert "unknown citation format" in err
+
+
+def test_resolve_and_cite_support_the_new_sources(monkeypatch, tmp_path):
+    body = (Path(__file__).parent / "fixtures" / "resolver" / "chebi"
+            / "aspirin.json").read_text(encoding="utf-8")
+    seed_cli_cache(monkeypatch, tmp_path, "chebi", "inchikey",
+                   "BSYNRYMUTXBXSQ-UHFFFAOYSA-N", body)
+    code, out, _ = invoke("resolve", "--inchikey",
+                          "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
+                          "--source", "chebi", "-t", "text")
+    assert code == 0
+    assert out == "acetylsalicylic acid\n"
+    code, out, _ = invoke("cite", "--inchikey",
+                          "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
+                          "--source", "chebi", "-t", "bibtex")
+    assert code == 0
+    assert out.startswith("@misc{BSYNRYMUTXBXSQ-UHFFFAOYSA-N,\n")
+    assert "ChEBI, European Bioinformatics Institute (EMBL-EBI)" in out

@@ -15,7 +15,26 @@ from typing import Any, Optional, Protocol
 from ..limits import MAX_REDIRECTS, MAX_RESPONSE_BYTES
 from ..model import AsciiChemError
 from .cache import Cache
-from .substance import Provenance, Substance
+from .substance import Identifier, Provenance, Substance
+
+
+def add_identifier(identifiers: list, value: Optional[str],
+                   convention: str, provenance: Provenance) -> None:
+    """Appends an Identifier when the source supplied a non-empty
+    value (the adapters' shared presence filter: a missing or empty
+    field contributes no identifier)."""
+    if value:
+        identifiers.append(Identifier(value=value, convention=convention,
+                                      provenance=provenance))
+
+
+def to_float(raw: Any) -> Optional[float]:
+    """Numeric coercion for source fields that arrive as strings,
+    numbers, or absent (None when it cannot be parsed)."""
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 class Fetch(Protocol):
