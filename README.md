@@ -131,10 +131,20 @@ Untrusted input is capped before the parser runs (issue
 |---|---|---|
 | input size | 1 MiB | `asciichem.limits.MAX_INPUT_BYTES` |
 | bracket nesting depth | 32 | `asciichem.limits.MAX_NESTING_DEPTH` |
+| resolver response size | 1 MiB | `asciichem.limits.MAX_RESPONSE_BYTES` |
+| resolver redirects | 3 | `asciichem.limits.MAX_REDIRECTS` |
 
 A violation raises `LimitError` (a `ParseError` subclass) with the message
 `input limit exceeded: ...`. The nesting scan skips quoted text and backtick
 math; SMILES and molfile inputs are size-capped only.
+
+The resolver transport (`NetFetch` in `asciichem.resolver.adapter`) is
+HTTPS-only, follows at most `MAX_REDIRECTS` redirect hops (a no-redirect
+opener so the cap is enforced manually), uses a 10 s timeout, and refuses
+any response body over `MAX_RESPONSE_BYTES` — the declared `Content-Length`
+is checked first, then the body is read at most `limit + 1` bytes
+(`read_capped`). The on-disk resolution cache applies the same ceiling: an
+oversized entry reads as a miss and an oversized substance is not written.
 
 ## Conformance claim
 

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from ..limits import MAX_RESPONSE_BYTES
 from .substance import Substance
 
 DEFAULT_TTL = 7 * 24 * 60 * 60  # chemistry identifiers are stable
@@ -46,6 +47,10 @@ class Cache:
         path = self.dir / f"{key}.json"
         if not path.is_file():
             return None
+        # The cache respects the response ceiling (asciichem-rs#144):
+        # an oversized entry reads as a miss.
+        if path.stat().st_size > MAX_RESPONSE_BYTES:
+            return None
         try:
             entry = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -59,15 +64,17 @@ class Cache:
             return None
 
     def write(self, key: str, substance: Substance) -> Substance:
-        self.dir.mkdir(parents=True, exist_ok=True)
         from ..wire import substance_to_wire
         entry = {
             "cached_at": _utcnow(),
             "ttl_seconds": self.ttl,
             "substance": substance_to_wire(substance),
         }
-        (self.dir / f"{key}.json").write_text(
-            json.dumps(entry, indent=2), encoding="utf-8")
+        payload = json.dumps(entry, indent=2)
+        if len(payload.encode("utf-8")) > MAX_RESPONSE_BYTES:
+            return substance
+        self.dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / f"{key}.json").write_text(payload, encoding="utf-8")
         return substance
 
     def _stale(self, entry: dict) -> bool:
