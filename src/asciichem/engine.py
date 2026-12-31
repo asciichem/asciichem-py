@@ -409,7 +409,7 @@ def build_cell(data: dict) -> Cell:
     return Cell(left=build_half_cell(left), right=build_half_cell(right))
 
 
-def build_term(term) -> Node:
+def build_term(term):
     """A reaction term: a molecule or a free electron."""
     if isinstance(term, dict) and "electron" in term:
         return build_electron(term["electron"])
