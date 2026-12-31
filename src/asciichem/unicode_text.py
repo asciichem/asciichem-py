@@ -19,6 +19,7 @@ from typing import Any, Callable
 from .kekule import bond_kinds as kekule_bond_kinds
 from .model import (Adduct, Atom, Bond, Calculation, Cell, Crystal, Electron, ElectronConfiguration,
                     EmbeddedMath, Formula, Group, HalfCell, Mechanism, Molecule, Node,
+                    NucleicAcid, Peptide, Polymer, PolymerBlock,
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
                     ReactionConditions, STATE_GLYPHS, STEREO_LETTER,
                     PHASE_SPELLINGS)
@@ -368,6 +369,62 @@ def _mechanism_step_text(step) -> str:
         return step.reaction
     arrows = "; ".join(f"{f.source} > {f.target}" for f in step.flows)
     return f"{step.reaction} | flow: {arrows}"
+
+
+@_formats(Polymer)
+def _polymer(polymer: Polymer) -> str:
+    parts = ["polymer"]
+    if polymer.name is not None:
+        parts.append(f"[{polymer.name}]")
+    params = polymer.params or {}
+    known = [(key, params[key]) for key in Polymer.PARAM_ORDER if key in params]
+    extra = [(key, value) for key, value in params.items()
+             if key not in Polymer.PARAM_ORDER]
+    pairs = [f"{key}={value}" for key, value in known + extra]
+    if pairs:
+        parts.append("(" + ",".join(pairs) + ")")
+    blocks = polymer.blocks or []
+    if len(blocks) == 1 and blocks[0].name is None and blocks[0].count is None:
+        body = _formula(Formula(nodes=blocks[0].nodes))
+    else:
+        body = " . ".join(render(block) for block in blocks)
+    parts.append("{" + body + "}")
+    return "".join(parts)
+
+
+@_formats(PolymerBlock)
+def _polymer_block(block: PolymerBlock) -> str:
+    parts = ["block"]
+    if block.name is not None:
+        parts.append(f"[{block.name}]")
+    if block.count is not None:
+        parts.append(f"(n={block.count})")
+    parts.append("{" + _formula(Formula(nodes=block.nodes)) + "}")
+    return "".join(parts)
+
+
+@_formats(Peptide)
+def _peptide(peptide: Peptide) -> str:
+    params = [f"direction={peptide.direction}"]
+    if peptide.n_cap is not None:
+        params.append(f"N={peptide.n_cap}")
+    if peptide.c_cap is not None:
+        params.append(f"C={peptide.c_cap}")
+    residues = "-".join(Peptide.residue_label(r) for r in peptide.residues)
+    prefix = f"peptide[{peptide.name}]" if peptide.name is not None else "peptide"
+    return f"{prefix}({','.join(params)}){{{residues}}}"
+
+
+@_formats(NucleicAcid)
+def _nucleic_acid(node: NucleicAcid) -> str:
+    params = [f"direction={node.direction}"]
+    if node.n_cap is not None:
+        params.append(f"N={node.n_cap}")
+    if node.c_cap is not None:
+        params.append(f"C={node.c_cap}")
+    bases = "-".join(NucleicAcid.base_label(b) for b in node.bases)
+    prefix = f"nucleic[{node.name}]" if node.name is not None else "nucleic"
+    return f"{prefix}({','.join(params)}){{{bases}}}"
 
 
 @_formats(Mechanism)

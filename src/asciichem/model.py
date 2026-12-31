@@ -10,6 +10,7 @@ from typing import Optional, Union
 Node = Union["Atom", "Bond", "Group", "Molecule", "Reaction", "ReactionCascade",
              "ElectronConfiguration", "EmbeddedMath", "Text",
              "Crystal", "Spectrum", "Calculation", "ZMatrix", "Mechanism",
+             "Polymer", "PolymerBlock", "Peptide", "NucleicAcid",
              "Adduct", "Electron", "HalfCell", "Cell", "Formula"]
 
 BOND_ASCII = {"single": "-", "double": "=", "triple": "#", "quadruple": "##",
@@ -505,6 +506,256 @@ class Mechanism(_Display):
 
     def diagnostic_label(self) -> str:
         return f"Mechanism({len(self.steps)} steps)"
+
+
+@dataclass
+class PolymerBlock(_Display):
+    """One repeat-unit block of a Polymer: an optional name, an optional
+    block degree of polymerization (`count`), and the repeat-unit
+    fragment nodes (`block[PS](n=100){CH_2-CH(C_6H_5)}`)."""
+
+    name: Optional[str] = None
+    count: Optional[str] = None
+    nodes: list = field(default_factory=list)
+
+    def children(self) -> list:
+        """Repeat-unit boundaries are not traversed: linters skip inside
+        repeat units (the reference's PolymerBlock#children)."""
+        return []
+
+    def diagnostic_label(self) -> str:
+        return f"PolymerBlock({self.name if self.name is not None else 'unnamed'})"
+
+
+@dataclass
+class Polymer(_Display):
+    """A polymer: one or more repeat-unit blocks with a degree of
+    polymerization and optional metadata (asciichem-ruby#353).
+
+    Syntax:
+        polymer[PE](n=1000,head=H,tail=H){CH_2-CH_2}
+        polymer[PS-b-PMMA](n=2){
+          block[PS](n=100){CH_2-CH(C_6H_5)} . block[PMMA](n=200){...}
+        }
+
+    `params` keeps only the authored key/value pairs (string keys,
+    authored order); the canonical Text output orders them through
+    PARAM_ORDER. The repeat-unit fragment of each block is a normal
+    AsciiChem node list."""
+
+    name: Optional[str] = None
+    params: dict = field(default_factory=dict)
+    blocks: list = field(default_factory=list)
+
+    # Canonical parameter order for the Text formatter and renderers.
+    # Single source of truth for the outer parameter set.
+    PARAM_ORDER = ("n", "head", "tail", "dispersity", "tacticity", "type", "ratio")
+
+    def children(self) -> list:
+        """Repeat-unit boundaries are not traversed: element/valence
+        linters (and any other walker) skip inside repeat units."""
+        return []
+
+    def diagnostic_label(self) -> str:
+        return f"Polymer({self.name if self.name is not None else 'unnamed'})"
+
+
+@dataclass
+class PeptideResidue:
+    """One amino-acid residue of a Peptide: a three-letter IUPAC code
+    plus an optional modification prefix/suffix (`D`, `Ac`, `NH2`)."""
+
+    code: str
+    modification: Optional[str] = None
+
+
+@dataclass
+class Peptide(_Display):
+    """A peptide sequence in N to C direction (asciichem-ruby#353).
+
+    Syntax:
+        peptide[glucagon](direction=N->C){His-Ser-Gln}
+        peptide[d-Ala-d-Ala](direction=N->C,N=H,C=OH){D-Ala-D-Ala}
+
+    `residues` stays in authored order; `direction` says which way
+    the written sequence reads (`C->N` reverses the chemical N->C
+    order the renderers typeset)."""
+
+    name: Optional[str] = None
+    direction: str = "N->C"
+    n_cap: Optional[str] = None
+    c_cap: Optional[str] = None
+    residues: list = field(default_factory=list)
+
+    DIRECTIONS = ("N->C", "C->N")
+    DEFAULT_DIRECTION = "N->C"
+    # Three-letter IUPAC residue symbols: the 20 standard amino
+    # acids plus selenocysteine (Sec) and pyrrolysine (Pyl).
+    RESIDUE_CODES = (
+        "Ala", "Arg", "Asn", "Asp", "Cys", "Gln", "Glu", "Gly", "His", "Ile",
+        "Leu", "Lys", "Met", "Phe", "Pro", "Ser", "Thr", "Trp", "Tyr", "Val",
+        "Sec", "Pyl",
+    )
+    # Modifiers written after the residue (`Ala-NH2`); every other
+    # modifier is a prefix (`D-Ala`, `Ac-Ala`, `Boc-Ala`, `Fmoc-Ala`).
+    SUFFIX_MODIFIERS = ("NH2", "OH")
+    PREFIX_MODIFIERS = ("D", "L", "Ac", "Boc", "Fmoc")
+
+    def children(self) -> list:
+        return []
+
+    def diagnostic_label(self) -> str:
+        return f"Peptide({self.name if self.name is not None else 'unnamed'})"
+
+    def n_to_c_residues(self) -> list:
+        """Residues in chemical N->C order: the authored list reads in
+        the declared direction, so `C->N` reverses it."""
+        return list(reversed(self.residues)) if self.direction == "C->N" else list(self.residues)
+
+    def sequence_tokens(self) -> list:
+        """Sequence typography tokens in N->C order: the N-terminal cap,
+        the residue labels, and the C-terminal cap."""
+        tokens: list = []
+        if self.n_cap is not None:
+            tokens.append(self.n_cap)
+        for residue in self.n_to_c_residues():
+            tokens.append(Peptide.residue_label(residue))
+        if self.c_cap is not None:
+            tokens.append(self.c_cap)
+        return tokens
+
+    @staticmethod
+    def residue_label(residue) -> str:
+        """Canonical label of one residue: prefix modifiers render as
+        `mod-code` (`D-Ala`) and suffix modifiers as `code-mod`
+        (`Ala-NH2`). Single source of truth for the canonical Text
+        form and the renderers."""
+        mod = residue.modification
+        if mod is None or mod == "":
+            return str(residue.code)
+        if mod in Peptide.SUFFIX_MODIFIERS:
+            return f"{residue.code}-{mod}"
+        return f"{mod}-{residue.code}"
+
+
+@dataclass
+class NucleicBase:
+    """One base of a NucleicAcid sequence: a one-letter code (A, C, G, T
+    or U) plus an optional modified-nucleoside modifier (`m6A`, `5mC`)."""
+
+    code: str
+    modification: Optional[str] = None
+
+
+@dataclass
+class NucleicAcid(_Display):
+    """A nucleic-acid sequence (asciichem-ruby#353): DNA (A C G T) or
+    RNA (A C G U), in 5->3 or 3->5 direction, with optional terminal
+    caps and per-base modifications.
+
+    Syntax:
+        nucleic[DNA](direction=5->3){A-G-C-T}
+        nucleic[RNA](direction=5->3,N=OH,C=OH){A-U-G-C}
+        nucleic[siRNA](direction=5->3){A-U-G-C(m6A)-A}
+
+    `bases` stays in authored order; `direction` says which way the
+    written sequence reads (`3->5` reverses the chemical 5'->3' order
+    the renderers typeset). `kind` is the alphabet: explicit in the
+    wire form, inferred from the name/bases by the grammar."""
+
+    name: Optional[str] = None
+    kind: str = "DNA"
+    direction: str = "5->3"
+    n_cap: Optional[str] = None
+    c_cap: Optional[str] = None
+    bases: list = field(default_factory=list)
+
+    KINDS = ("DNA", "RNA")
+    DIRECTIONS = ("5->3", "3->5")
+    DEFAULT_DIRECTION = "5->3"
+    BASES = {"DNA": ("A", "C", "G", "T"), "RNA": ("A", "C", "G", "U")}
+    # The base that belongs to the other alphabet - the mixed-alphabet
+    # rejection names it (`T` in RNA, `U` in DNA).
+    OTHER_BASE = {"DNA": "U", "RNA": "T"}
+
+    def children(self) -> list:
+        return []
+
+    def diagnostic_label(self) -> str:
+        return f"NucleicAcid({self.name if self.name is not None else 'unnamed'})"
+
+    def five_to_three_bases(self) -> list:
+        """Bases in chemical 5'->3' order: the authored list reads in
+        the declared direction, so `3->5` reverses it."""
+        return list(reversed(self.bases)) if self.direction == "3->5" else list(self.bases)
+
+    def sequence_tokens(self) -> list:
+        """Sequence typography tokens in 5'->3' order: the 5'-terminal
+        cap, the base labels, and the 3'-terminal cap."""
+        tokens: list = []
+        if self.n_cap is not None:
+            tokens.append(self.n_cap)
+        for base in self.five_to_three_bases():
+            tokens.append(NucleicAcid.base_label(base))
+        if self.c_cap is not None:
+            tokens.append(self.c_cap)
+        return tokens
+
+    @staticmethod
+    def base_label(base) -> str:
+        """Canonical label of one base: `A` or `C(m6A)`."""
+        mod = base.modification
+        if mod is None or mod == "":
+            return str(base.code)
+        return f"{base.code}({mod})"
+
+    @classmethod
+    def base_allowed(cls, kind: str, code: str) -> bool:
+        return code in cls.BASES.get(kind, ())
+
+    @staticmethod
+    def infer_kind(name, codes) -> str:
+        """Infers the alphabet kind from the node name, then the bases:
+        a name containing `RNA` is RNA, one containing `DNA` is DNA;
+        otherwise `T` alone means DNA, `U` alone means RNA, and an
+        ambiguous sequence defaults to DNA."""
+        upcase_name = str(name or "").upper()
+        if "RNA" in upcase_name:
+            return "RNA"
+        if "DNA" in upcase_name:
+            return "DNA"
+
+        has_t = "T" in codes
+        has_u = "U" in codes
+        if has_t and not has_u:
+            return "DNA"
+        if has_u and not has_t:
+            return "RNA"
+        return "DNA"
+
+
+def ruby_inspect(value) -> str:
+    """Ruby String#inspect shape for the parser's error messages: the
+    value in double quotes with backslash, quote, and common control
+    characters escaped (the reference's `#{text.inspect}`)."""
+    if value is None:
+        return "nil"
+    text = str(value)
+    out = []
+    for char in text:
+        if char == "\\":
+            out.append("\\\\")
+        elif char == '"':
+            out.append('\\"')
+        elif char == "\n":
+            out.append("\\n")
+        elif char == "\t":
+            out.append("\\t")
+        elif char == "\r":
+            out.append("\\r")
+        else:
+            out.append(char)
+    return '"' + "".join(out) + '"'
 
 
 @dataclass

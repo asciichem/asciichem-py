@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 from .model import (Adduct, Atom, Bond, Calculation, Cell, Crystal, Electron,
                     ElectronConfiguration,
                     EmbeddedMath, Formula, Group, HalfCell, Mechanism, Molecule, Name,
-                    Node, ParseError, Reaction, ReactionCascade,
+                    Node, NucleicAcid, NucleicBase, ParseError, Peptide,
+                    PeptideResidue, Polymer, PolymerBlock,
+                    Reaction, ReactionCascade,
                     ReactionConditions, Spectrum, Text, ZMatrix)
 
 if TYPE_CHECKING:
@@ -243,12 +245,65 @@ def to_wire(node) -> dict:
     if isinstance(node, Name):
         wire = {"type": "name", "content": node.content}
         return wire
+    if isinstance(node, Polymer):
+        wire = {"type": "polymer"}
+        if node.name is not None:
+            wire["name"] = node.name
+        if node.params:
+            wire["params"] = {str(key): str(value)
+                              for key, value in node.params.items()}
+        wire["blocks"] = [_polymer_block_wire(block) for block in node.blocks]
+        return wire
+    if isinstance(node, PolymerBlock):
+        return _polymer_block_wire(node)
+    if isinstance(node, Peptide):
+        wire = {"type": "peptide"}
+        if node.name is not None:
+            wire["name"] = node.name
+        wire["direction"] = node.direction
+        if node.n_cap is not None:
+            wire["N"] = node.n_cap
+        if node.c_cap is not None:
+            wire["C"] = node.c_cap
+        wire["residues"] = [
+            {"code": residue.code,
+             **({"modification": residue.modification}
+                if residue.modification is not None else {})}
+            for residue in node.residues]
+        return wire
+    if isinstance(node, NucleicAcid):
+        wire = {"type": "nucleic-acid"}
+        if node.name is not None:
+            wire["name"] = node.name
+        wire["kind"] = node.kind
+        wire["direction"] = node.direction
+        if node.n_cap is not None:
+            wire["N"] = node.n_cap
+        if node.c_cap is not None:
+            wire["C"] = node.c_cap
+        wire["bases"] = [
+            {"code": base.code,
+             **({"modification": base.modification}
+                if base.modification is not None else {})}
+            for base in node.bases]
+        return wire
     raise ParseError(f"no wire form for {type(node).__name__}")
+
+
+def _polymer_block_wire(block: PolymerBlock) -> dict:
+    wire: dict[str, Any] = {}
+    if block.name is not None:
+        wire["name"] = block.name
+    if block.count is not None:
+        wire["count"] = block.count
+    wire["nodes"] = [to_wire(child) for child in block.nodes]
+    return wire
 
 
 _CORE_INGEST = {"formula", "atom", "molecule", "group", "bond", "reaction",
                 "reaction-cascade", "electron-configuration", "embedded-math", "text",
-                "mechanism", "crystal", "electron", "cell"}
+                "mechanism", "crystal", "electron", "cell",
+                "polymer", "peptide", "nucleic-acid"}
 
 
 def _number_text(value) -> str:
@@ -467,4 +522,33 @@ def _from_node(wire) -> Node:
         return Crystal(name=wire.get("name"), spacegroup=wire.get("spacegroup"),
                        atoms=[_from_node(a) for a in wire.get("atoms", [])],
                        **cells)
+    if kind == "polymer":
+        params = wire.get("params") or {}
+        return Polymer(
+            name=wire.get("name"),
+            params={str(key): ("" if value is None else str(value))
+                    for key, value in params.items()},
+            blocks=[PolymerBlock(
+                name=block.get("name"), count=block.get("count"),
+                nodes=[_from_node(child) for child in block.get("nodes", [])])
+                for block in wire.get("blocks", [])])
+    if kind == "peptide":
+        return Peptide(
+            name=wire.get("name"),
+            direction=wire.get("direction") or Peptide.DEFAULT_DIRECTION,
+            n_cap=wire.get("N"), c_cap=wire.get("C"),
+            residues=[PeptideResidue(
+                code=residue.get("code"),
+                modification=residue.get("modification"))
+                for residue in wire.get("residues", [])])
+    if kind == "nucleic-acid":
+        return NucleicAcid(
+            name=wire.get("name"),
+            kind=wire.get("kind") or "DNA",
+            direction=wire.get("direction") or NucleicAcid.DEFAULT_DIRECTION,
+            n_cap=wire.get("N"), c_cap=wire.get("C"),
+            bases=[NucleicBase(
+                code=base.get("code"),
+                modification=base.get("modification"))
+                for base in wire.get("bases", [])])
     raise ParseError(f"unhandled wire type: {kind}")

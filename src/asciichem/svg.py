@@ -22,6 +22,10 @@ from .model import (Adduct,
     Mechanism,
     Molecule,
     Node,
+    NucleicAcid,
+    Peptide,
+    Polymer,
+    PolymerBlock,
     Reaction,
     ReactionCascade,
     STEREO_LETTER,
@@ -544,8 +548,31 @@ def _segments_for(node: Node) -> list[_Segment]:
         return [_seg(f"`{node.source}`", 0.0)]
     if isinstance(node, Text):
         return [_seg(f'"{node.content}"', 0.0)]
+    # Polymers and biologics (asciichem-ruby#353): the linear SVG
+    # draws text rows - repeat-unit bracket-and-subscript glyph text,
+    # sequence letter rows in chemical order.
+    if isinstance(node, Polymer):
+        return [_seg(_polymer_svg_text(node), 0.0)]
+    if isinstance(node, PolymerBlock):
+        return [_seg(_polymer_block_svg_text(node, None), 0.0)]
+    if isinstance(node, Peptide):
+        return [_seg("-".join(node.sequence_tokens()), 0.0)]
+    if isinstance(node, NucleicAcid):
+        return [_seg("-".join(node.sequence_tokens()), 0.0)]
     # Beyond-formulas nodes print the first line of their canonical text.
     return [_seg(render_text(node).split("\n")[0], 0.0)]
+
+
+def _polymer_svg_text(polymer: Polymer) -> str:
+    fallback = (polymer.params or {}).get("n")
+    return " · ".join(_polymer_block_svg_text(block, fallback)
+                      for block in polymer.blocks)
+
+
+def _polymer_block_svg_text(block: PolymerBlock, fallback) -> str:
+    body = render_text(Formula(nodes=block.nodes))
+    subscript = block.count if block.count is not None else fallback
+    return f"[{body}]_{subscript}" if subscript is not None else f"[{body}]"
 
 
 def _push_conditions(segments: list[_Segment], conditions) -> None:

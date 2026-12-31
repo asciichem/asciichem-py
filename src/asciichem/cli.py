@@ -34,7 +34,7 @@ from .xyz import parse_xyz, write_xyz
 # The convert output formats (the help line's list - the reference's
 # desc text, pinned by the corpus `tree` case).
 CONVERT_FORMATS = ("mathml|text|html|latex|svg|structural-svg|"
-                   "model-json|cml|smiles|molfile")
+                   "model-json|cml|smiles|molfile|helm")
 
 # The command registry - the single source for the dispatch and for
 # `tree` (one source of truth for names and help texts). Order is the
@@ -120,7 +120,7 @@ def _build_parser() -> argparse.ArgumentParser:
     convert.add_argument("-f", "--file", help="Read source from a file")
     convert.add_argument("--from", dest="from_grammar", default="asciichem",
                          help="Input grammar: asciichem|smiles|reaction-smiles|"
-                              "smarts|molfile|sdf|xyz|cif|jcamp|mhchem")
+                              "smarts|molfile|sdf|xyz|cif|jcamp|mhchem|helm")
     convert.add_argument("-t", "--format", default="mathml",
                          help="Output format")
 
@@ -288,6 +288,9 @@ def _ingest(source: str, from_grammar: str) -> list[Formula]:
         return [jcamp.parse_jcamp(source)]
     if from_grammar == "mhchem":
         return [mhchem.parse_mhchem(source)]
+    if from_grammar == "helm":
+        from .helm import parse as parse_helm
+        return [parse_helm(source)]
     raise ParseError(f"unknown --from grammar: {from_grammar}")
 
 
@@ -365,6 +368,9 @@ def _render(formula: Formula, format: str) -> str:
         return omml.render_omml(formula)
     if format == "jats":
         return jats.render_jats(formula)
+    if format == "helm":
+        from .helm import write as write_helm
+        return write_helm(formula)
     # An unknown or unshipped formatter is the format family (exit 2),
     # the reference's `unknown formatter` shape.
     raise FormatError(f"unknown formatter :{format}")
@@ -562,6 +568,8 @@ def _cmd_identity(args, out, err) -> None:
             raise
     try:
         records = _ingest(source, args.from_grammar)
+        for formula in records:
+            _reject_not_inchi_able(formula)
         molecules = []
         for formula in records:
             molecules.extend(_molecules_in(formula))
@@ -575,6 +583,16 @@ def _cmd_identity(args, out, err) -> None:
     _emit(out, derived.inchi)
     if derived.inchikey:
         _emit(out, derived.inchikey)
+
+
+def _reject_not_inchi_able(formula: Formula) -> None:
+    """Polymers, peptides, and nucleic acids have no InChI form; say so
+    by name instead of the generic "needs exactly one molecule"."""
+    from . import inchi
+    for node in formula.nodes:
+        kind = inchi.not_inchi_able_kind(node)
+        if kind:
+            raise AsciiChemError(f"not InChI-able: {kind}")
 
 
 # -- resolve / cite ------------------------------------------------------

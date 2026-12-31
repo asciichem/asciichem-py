@@ -38,9 +38,9 @@ from typing import Optional
 
 from . import identifiers, inchi, periodic_table
 from .model import (Atom, AsciiChemError, Crystal, Electron, Formula, Group,
-                    Mechanism, Molecule, ParseError, Reaction,
-                    ReactionCascade, Spectrum, ZMatrix, ZRow,
-                    diagnostic_label as node_label)
+                    Mechanism, Molecule, NucleicAcid, ParseError, Peptide,
+                    Polymer, Reaction, ReactionCascade, Spectrum, ZMatrix,
+                    ZRow, diagnostic_label as node_label, ruby_inspect)
 
 SEVERITIES = ("error", "warning", "info")
 SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
@@ -915,6 +915,116 @@ def mechanism_flow(formula: Formula) -> list[Diagnostic]:
     return diagnostics
 
 
+# -- polymers and biologics (asciichem-ruby#353) ------------------------
+
+DEGREE_PATTERN = re.compile(r"[1-9]\d*")
+
+
+def _valid_polymer_degree(value) -> bool:
+    """A degree of polymerization: a positive integer with no leading
+    zero, or the literal `unknown`."""
+    text = str(value)
+    return text == "unknown" or DEGREE_PATTERN.fullmatch(text) is not None
+
+
+def _polymer_label(node) -> str:
+    return node.name if node.name is not None else "unnamed"
+
+
+def polymer_count(formula: Formula) -> list[Diagnostic]:
+    """Validates polymerization degrees on Polymer nodes: the outer `n`
+    parameter is required and must be a positive integer or "unknown";
+    each block's `count`, when present, must also be a positive integer
+    or "unknown". Zero, leading-zero spellings, and non-numeric values
+    are errors. The parser accepts any authored value; this check
+    judges the chemistry."""
+    diagnostics: list[Diagnostic] = []
+    for node in walk(formula):
+        if not isinstance(node, Polymer):
+            continue
+        _check_polymer_degree(node, diagnostics)
+        for block in node.blocks:
+            _check_polymer_block_count(node, block, diagnostics)
+    return diagnostics
+
+
+def _check_polymer_degree(polymer: Polymer, diagnostics: list) -> None:
+    value = (polymer.params or {}).get("n")
+    if value is None:
+        diagnostics.append(error(
+            f"polymer {_polymer_label(polymer)} needs a degree of "
+            "polymerization (n=positive integer or unknown)",
+            node=polymer))
+        return
+    if _valid_polymer_degree(value):
+        return
+    diagnostics.append(error(
+        f"polymer {_polymer_label(polymer)} has invalid degree of "
+        f"polymerization {ruby_inspect(value)} "
+        "(n=positive integer or unknown)",
+        node=polymer))
+
+
+def _check_polymer_block_count(polymer: Polymer, block, diagnostics: list) -> None:
+    count = block.count
+    if count is None or _valid_polymer_degree(count):
+        return
+    diagnostics.append(error(
+        f"polymer {_polymer_label(polymer)} has invalid block count "
+        f"{ruby_inspect(count)} (positive integer or unknown)",
+        node=polymer))
+
+
+def biologic_sequence(formula: Formula) -> list[Diagnostic]:
+    """Validates peptide residue codes and nucleic-acid bases on the
+    sequence nodes. The parser rejects unknown codes and mixed
+    alphabets on input; this check holds the same line for directly
+    constructed models (wire ingestion, tests)."""
+    diagnostics: list[Diagnostic] = []
+    for node in walk(formula):
+        if isinstance(node, Peptide):
+            _check_peptide_sequence(node, diagnostics)
+        elif isinstance(node, NucleicAcid):
+            _check_nucleic_sequence(node, diagnostics)
+    return diagnostics
+
+
+def _check_peptide_sequence(peptide: Peptide, diagnostics: list) -> None:
+    for residue in peptide.residues:
+        if residue.code in Peptide.RESIDUE_CODES:
+            continue
+        diagnostics.append(error(
+            f"peptide {_polymer_label(peptide)} has unknown residue code "
+            f"{ruby_inspect(residue.code)} "
+            f"(allowed: {', '.join(Peptide.RESIDUE_CODES)})",
+            node=peptide))
+
+
+def _check_nucleic_sequence(node: NucleicAcid, diagnostics: list) -> None:
+    allowed = NucleicAcid.BASES.get(node.kind)
+    if not allowed:
+        diagnostics.append(error(
+            f"nucleic-acid {_polymer_label(node)} has unknown kind "
+            f"{ruby_inspect(node.kind)} "
+            f"(allowed: {', '.join(NucleicAcid.KINDS)})",
+            node=node))
+        return
+    for base in node.bases:
+        if base.code in allowed:
+            continue
+        prefix = f"nucleic-acid {_polymer_label(node)}"
+        if base.code != NucleicAcid.OTHER_BASE.get(node.kind):
+            diagnostics.append(error(
+                f"{prefix} has invalid base {ruby_inspect(base.code)} "
+                f"(allowed: {', '.join(allowed)})",
+                node=node))
+        else:
+            diagnostics.append(error(
+                f"{prefix} does not accept base {base.code} "
+                f"(mixed alphabets: {node.kind} accepts {', '.join(allowed)})",
+                node=node))
+
+
 # -- registry ------------------------------------------------------------
 
 # Check registry. Each entry maps a name to its check function;
@@ -966,6 +1076,7 @@ def errors(formula: Formula) -> bool:
 # Built-in registration (the reference's `register :name` calls, in
 # registration order).
 register("balance", balance)
+register("biologic_sequence", biologic_sequence)
 register("bracket_balance", bracket_balance)
 register("charge_balance", charge_balance)
 register("crystal_sanity", crystal_sanity)
@@ -975,6 +1086,7 @@ register("identifier_format", identifier_format)
 register("identity_cross_check", identity_cross_check)
 register("isotope_sanity", isotope_sanity)
 register("mechanism_flow", mechanism_flow)
+register("polymer_count", polymer_count)
 register("spectrum_peaks", spectrum_peaks)
 register("unclosed_ring", unclosed_ring)
 register("valence", valence)

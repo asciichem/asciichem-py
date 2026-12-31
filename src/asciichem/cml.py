@@ -34,7 +34,8 @@ each a frozen registry:
 - **Top-level elements** - `<aci:<name> position="N">text</...>`
   children of `<cml>` for `ElectronConfiguration`, `EmbeddedMath`,
   `Text`, `Crystal`, `Spectrum`, `Calculation`, `ZMatrix`,
-  `Mechanism`; `position` preserves node ordering in the formula. The
+  `Mechanism`, `Polymer`, `Peptide`, `NucleicAcid`; `position`
+  preserves node ordering in the formula. The
   payload is the construct's canonical text render - round-trip-safe
   by construction (the Text formatter is the canonicaliser), the
   reference's TopLevel handler contract.
@@ -108,7 +109,8 @@ ATOM_FIELDS: list[tuple[str, str]] = [
 # reference's TopLevel::HANDLERS).
 TOP_LEVEL_ELEMENTS = ("electronConfiguration", "embeddedMath", "text",
                       "crystal", "spectrum", "calculation", "zmatrix",
-                      "mechanism", "adduct", "electron", "cell")
+                      "mechanism", "adduct", "electron", "cell",
+                      "polymer", "peptide", "nucleic-acid")
 
 # The per-reaction conditions channel: `aci:conditionsAbove` /
 # `aci:conditionsBelow` attributes on `<reaction>` (the reference's
@@ -332,7 +334,8 @@ def _top_level_payload(node) -> tuple[str, str]:
     (round-trip-safe by construction); embedded math carries the raw
     source (the backticks are re-added on read)."""
     from .model import (Calculation, Crystal, ElectronConfiguration,
-                        EmbeddedMath, Mechanism, Spectrum, Text, ZMatrix)
+                        EmbeddedMath, Mechanism, NucleicAcid, Peptide, Polymer,
+                        Spectrum, Text, ZMatrix)
     if isinstance(node, Electron):
         return "electron", text_renderer.render(node)
     if isinstance(node, Cell):
@@ -353,6 +356,12 @@ def _top_level_payload(node) -> tuple[str, str]:
         return "zmatrix", text_renderer.render(node)
     if isinstance(node, Mechanism):
         return "mechanism", text_renderer.render(node)
+    if isinstance(node, Polymer):
+        return "polymer", text_renderer.render(node)
+    if isinstance(node, Peptide):
+        return "peptide", text_renderer.render(node)
+    if isinstance(node, NucleicAcid):
+        return "nucleic-acid", text_renderer.render(node)
     if isinstance(node, Adduct):
         # The aci:text channel: the canonical text render re-parses
         # on read (the round-trip-safe-by-construction pattern).

@@ -23,8 +23,9 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
-from .model import (Adduct,Atom, Bond, Calculation, Cell, Crystal, Electron, ElectronConfiguration, PHASE_SPELLINGS, 
+from .model import (Adduct,Atom, Bond, Calculation, Cell, Crystal, Electron, ElectronConfiguration, PHASE_SPELLINGS,
                     EmbeddedMath, Formula, Group, HalfCell, Mechanism, Molecule, Node,
+                    NucleicAcid, Peptide, Polymer, PolymerBlock,
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
                     STEREO_LETTER)
 from .math_plurimath import latex_for_source
@@ -322,6 +323,53 @@ def _mechanism(mech: Mechanism) -> str:
     rows = [[str(s.label), str(s.reaction)] for s in mech.steps]
     rows += [["spectator", str(sp)] for sp in mech.spectators]
     parts.append(_latex_tabular(rows))
+    return "".join(parts)
+
+
+# -- Polymers and biologics (asciichem-ruby#353) --------------------------
+#
+# Polymer repeat units render as `[ ... ]_{n}` with the adduct
+# `\cdot` connective between blocks; peptides and nucleic acids render
+# as a sequence row in chemical order with terminal caps.
+
+@_formats(Polymer)
+def _polymer(polymer: Polymer) -> str:
+    parts = ["\\text{polymer}"]
+    if polymer.name is not None:
+        parts.append("[" + _wrap_latex(polymer.name) + "]")
+    fallback = (polymer.params or {}).get("n")
+    units = []
+    for block in polymer.blocks:
+        body = "".join(render(node) for node in block.nodes)
+        subscript = block.count if block.count is not None else fallback
+        sub = f"_{{{subscript}}}" if subscript is not None else ""
+        units.append(f"[{body}]{sub}")
+    parts.append("\\cdot ".join(units))
+    return "".join(parts)
+
+
+@_formats(PolymerBlock)
+def _polymer_block(block: PolymerBlock) -> str:
+    body = "".join(render(node) for node in block.nodes)
+    sub = f"_{{{block.count}}}" if block.count is not None else ""
+    return f"[{body}]{sub}"
+
+
+@_formats(Peptide)
+def _peptide(peptide: Peptide) -> str:
+    return _sequence_construct("peptide", peptide.name, peptide.sequence_tokens())
+
+
+@_formats(NucleicAcid)
+def _nucleic_acid(node: NucleicAcid) -> str:
+    return _sequence_construct("nucleic", node.name, node.sequence_tokens())
+
+
+def _sequence_construct(keyword: str, name, tokens) -> str:
+    parts = [f"\\text{{{keyword}}}"]
+    if name is not None:
+        parts.append("[" + _wrap_latex(name) + "]")
+    parts.append("-".join(_wrap_latex(token) for token in tokens))
     return "".join(parts)
 
 
