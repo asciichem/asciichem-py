@@ -51,7 +51,7 @@ ARTIFACT_PATH = Path(__file__).parent / "parg" / "asciichem.json"
 
 # Version the vendored artifact was built from; the load fails loudly
 # on drift so the engine never runs a stale grammar.
-PARG_GRAMMAR_VERSION = "0.12.0"
+PARG_GRAMMAR_VERSION = "0.13.0"
 
 ARROW_TOKENS = {"<=>+": "donation", "<=>-": "removal", "<=>": "equilibrium", "<->": "resonance", "->": "forward", "<-": "reverse"}
 STEREO = {"alpha": "alpha", "beta": "beta", "R": "R", "S": "S", "E": "E", "Z": "Z",
@@ -341,6 +341,7 @@ def build_atom(attrs: dict) -> Atom:
         x_fract=_float_or_none(attrs.get("x_fract")),
         y_fract=_float_or_none(attrs.get("y_fract")),
         z_fract=_float_or_none(attrs.get("z_fract")),
+        atom_map=attrs.get("atom_map"),
     )
 
 

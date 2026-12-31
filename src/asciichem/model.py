@@ -97,6 +97,9 @@ class Atom(_Display):
     x_fract: Optional[float] = None
     y_fract: Optional[float] = None
     z_fract: Optional[float] = None
+    # The reaction atom-map number (SMILES bracket `:n`, grammar
+    # `@map(n)`) - an atom-map id, never a structure field.
+    atom_map: Optional[str] = None
     # The atom's heavy ligands in the chirality marks' REFERENCE order
     # - the SMILES semantic order (previous atom, ring digits in
     # order, branches in order, continuation), as atom indices. Set

@@ -185,6 +185,8 @@ def _atom_annotation(a: Atom) -> str:
         parts.append(f'@t("{a.atom_title}")')
     if a.x_fract is not None and a.y_fract is not None and a.z_fract is not None:
         parts.append(f"@f({_coord(a.x_fract)},{_coord(a.y_fract)},{_coord(a.z_fract)})")
+    if a.atom_map is not None:
+        parts.append(f"@map({a.atom_map})")
     return "".join(parts)
 
 
