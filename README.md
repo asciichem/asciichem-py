@@ -104,6 +104,15 @@ from asciichem.math_plurimath import register_plurimath_math
 register_plurimath_math()   # pip install 'asciichem[math]'
 ```
 
+`render_omml(node)` / `convert -t omml` emits Office Math Markup for
+embedded-math nodes through Plurimath's `to_omml` — the same
+`<m:oMathPara>` document as the Ruby reference (issue
+[asciichem-ruby#350](https://github.com/asciichem/asciichem-ruby/issues/350)).
+Non-math nodes raise `FormatError` (the CLI's `Format error: ` exit-2
+family). In the math-less posture the embedded-math source degrades into a
+plain `<m:oMath><m:r><m:t>…` run, the same degradation contract as the
+other math formats.
+
 ### Notebooks (Jupyter): rich display and Unicode text
 
 In Jupyter/Colab a parsed formula displays as inline HTML, an SVG diagram and

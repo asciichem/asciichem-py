@@ -48,6 +48,12 @@ class LimitError(ParseError):
     catch LimitError specifically."""
 
 
+class FormatError(AsciiChemError):
+    """A model construct the requested output format cannot render
+    (an unknown convert format, or OMML output for a non-math node).
+    The CLI maps it to exit 2 with the `Format error: ` prefix."""
+
+
 class _Display:
     """Notebook rich-display mixin: Jupyter calls the duck-typed
     `_repr_*` methods on a returned object. The renderers live in
