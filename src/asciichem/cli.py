@@ -21,7 +21,7 @@ import sys
 from typing import Optional
 
 from . import __version__
-from . import citation, cml, identifiers, linter, quantities, resolver, wire
+from . import cif, citation, cml, identifiers, linter, quantities, resolver, wire
 from .model import (AsciiChemError, Formula, Molecule, ParseError,
                     Reaction, ReactionCascade)
 from . import text as text_renderer
@@ -270,6 +270,8 @@ def _ingest(source: str, from_grammar: str) -> Formula:
         text = (open(source, encoding="utf-8").read()
                 if os.path.isfile(source) else source)
         return Formula(nodes=[parse_molfile(text)])
+    if from_grammar == "cif":
+        return cif.parse_cif(source)
     raise ParseError(f"unknown --from grammar: {from_grammar}")
 
 
@@ -334,6 +336,8 @@ def _render(formula: Formula, format: str) -> str:
         return html.render(formula)
     if format == "latex":
         return latex.render(formula)
+    if format == "cif":
+        return cif.write_cif(formula)
     # An unknown or unshipped formatter is the format family (exit 2),
     # the reference's `unknown formatter` shape.
     raise FormatError(f"unknown formatter :{format}")

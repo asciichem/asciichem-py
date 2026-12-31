@@ -15,6 +15,7 @@ from .wire import (from_model_json, substance_from_wire, substance_to_wire,
                    to_model_json, to_wire)
 from .unicode_text import to_unicode
 from .display import display
+from .cif import parse_cif, write_cif
 from .quantities import (CompositionResult, CompositionRow, MassResult,
                          OxidationAtom, OxidationElement, OxidationResult,
                          QuantitiesError, balance, format_mass,
@@ -28,6 +29,7 @@ __all__ = ["parse_text", "from_model_json", "to_model_json", "to_wire",
            "render_structural_svg", "render_svg",
            "parse_cml", "to_cml",
            "to_unicode", "display",
+           "parse_cif", "write_cif",
            "balance", "mass", "oxidation", "format_mass", "format_oxidation",
            "species_composition", "formula_composition",
            "CompositionResult", "CompositionRow", "MassResult",
