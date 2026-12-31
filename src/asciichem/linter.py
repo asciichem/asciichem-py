@@ -14,15 +14,15 @@ output). The registry is open for extension: `register(name, check)`
 adds a check; a caller may also hand `run()` a composed dict to run a
 subset.
 
-# Checks (the reference's thirteen)
+# Checks (the reference's fourteen)
 
 balance, bracket balance, charge balance, crystal sanity, element
 validation, identifier consistency, identifier format, the
-engine-scaled identity cross-check, isotope sanity, spectrum peaks,
-unclosed rings, valence, and z-matrix references - the reference's
-full set, ported (the shared corpus's `linter-expectations` family in
-`tests/conformance/` gates the engine-independent slice and this
-implementation's engine posture).
+engine-scaled identity cross-check, isotope sanity, mechanism flow,
+spectrum peaks, unclosed rings, valence, and z-matrix references - the
+reference's full set, ported (the shared corpus's `linter-expectations`
+family in `tests/conformance/` gates the engine-independent slice and
+this implementation's engine posture).
 
 # Totality
 
@@ -38,7 +38,8 @@ from typing import Optional
 
 from . import identifiers, inchi, periodic_table
 from .model import (Atom, AsciiChemError, Crystal, Electron, Formula, Group,
-                    Molecule, Reaction, ReactionCascade, Spectrum, ZMatrix, ZRow,
+                    Mechanism, Molecule, ParseError, Reaction,
+                    ReactionCascade, Spectrum, ZMatrix, ZRow,
                     diagnostic_label as node_label)
 
 SEVERITIES = ("error", "warning", "info")
@@ -756,6 +757,164 @@ def _zmatrix_geometry(row: ZRow, zmatrix: ZMatrix) -> list[Diagnostic]:
     return out
 
 
+# -- mechanism flow (atom-mapped reaction centres, #351) -----------------
+
+# Bond-order weights for the reaction-centre comparison: aromatic bonds
+# count their Hueckel 1.5 (unlike valence's integer perception sum);
+# stereo/coordination marks and wavy bonds count 1.
+_FLOW_BOND_ORDERS = {
+    "single": 1.0, "double": 2.0, "triple": 3.0, "quadruple": 4.0,
+    "wedge": 1.0, "hash": 1.0, "dative": 1.0, "wavy": 1.0,
+    "aromatic": 1.5,
+}
+
+
+def _flow_format_order(value: float) -> str:
+    """A bond-order sum as the reference prints it: integral sums drop
+    the decimal, fractional sums keep one decimal (`1.5`)."""
+    return str(int(value)) if value == int(value) else f"{value:.1f}"
+
+
+def _flow_bond_orders(side) -> dict[str, float]:
+    """Map id => bond-order sum of the mapped atom(s) on one side of
+    the step reaction. Only mapped atoms that carry at least one bond
+    enter the map (the reference's `sums[map] ||= 0.0` against a 0.0
+    default never inserts); a side lookup miss reads as 0.0."""
+    from .structure import build_graph
+
+    sums: dict[str, float] = {}
+    for term in side or []:
+        if not isinstance(term, Molecule):
+            continue
+        atoms, edges = build_graph(term)
+        mapped: dict[int, str] = {}
+        for index, atom in enumerate(atoms):
+            if atom.atom_map:
+                mapped[index] = atom.atom_map
+        for edge in edges:
+            order = _FLOW_BOND_ORDERS.get(edge.kind, 1.0)
+            if edge.from_ in mapped:
+                key = mapped[edge.from_]
+                sums[key] = sums.get(key, 0.0) + order
+            if edge.to in mapped:
+                key = mapped[edge.to]
+                sums[key] = sums.get(key, 0.0) + order
+    return sums
+
+
+def _flow_reaction_for(step):
+    """The step's reaction parsed back into a Reaction node, or None
+    when the step's value is not a parseable reaction."""
+    from .engine import parse_text
+
+    try:
+        nodes = parse_text(step.reaction).nodes
+    except ParseError:
+        return None
+    return nodes[0] if nodes and isinstance(nodes[0], Reaction) else None
+
+
+def _check_flow_source(map_id: str, label: str, reactants: dict,
+                       products: dict, mechanism: Mechanism,
+                       diagnostics: list) -> None:
+    if map_id not in reactants:
+        diagnostics.append(error(
+            f"unmapped-flow: step {label} flow source :{map_id} "
+            "is not in the reactants",
+            node=mechanism))
+        return
+    before = reactants[map_id]
+    after = products.get(map_id, 0.0)
+    if after < before:
+        return
+    diagnostics.append(error(
+        f"flow-source-not-broken: step {label} atom map :{map_id} "
+        f"keeps its bonds (bond order {_flow_format_order(before)} -> "
+        f"{_flow_format_order(after)})",
+        node=mechanism))
+
+
+def _check_flow_target(map_id: str, label: str, reactants: dict,
+                       products: dict, mechanism: Mechanism,
+                       diagnostics: list) -> None:
+    if map_id not in products:
+        diagnostics.append(error(
+            f"unmapped-flow: step {label} flow target :{map_id} "
+            "is not in the products",
+            node=mechanism))
+        return
+    before = reactants.get(map_id, 0.0)
+    after = products[map_id]
+    if after > before:
+        return
+    diagnostics.append(error(
+        f"flow-target-not-formed: step {label} atom map :{map_id} "
+        f"gains no bond (bond order {_flow_format_order(before)} -> "
+        f"{_flow_format_order(after)})",
+        node=mechanism))
+
+
+def _check_flow(step, flow, mechanism: Mechanism, reactants: dict,
+                products: dict, diagnostics: list) -> None:
+    label = _ruby_inspect_string(step.label)
+    unmapped = []
+    if flow.source_map:
+        _check_flow_source(flow.source_map, label, reactants, products,
+                           mechanism, diagnostics)
+    else:
+        unmapped.append(f"source {_ruby_inspect_string(flow.source)}")
+    if flow.target_map:
+        _check_flow_target(flow.target_map, label, reactants, products,
+                           mechanism, diagnostics)
+    else:
+        unmapped.append(f"target {_ruby_inspect_string(flow.target)}")
+    if not unmapped:
+        return
+    diagnostics.append(warning(
+        f"unmapped-flow: step {label} flow {flow.source} > {flow.target} "
+        f"has no atom map on {' and '.join(unmapped)}",
+        node=mechanism))
+
+
+def mechanism_flow(formula: Formula) -> list[Diagnostic]:
+    """Reaction-centre validation for atom-mapped mechanism flows (#351).
+
+    A flow endpoint that names an atom map (`flow: :2 > :3`) binds the
+    electron-flow arrow to mapped atoms in the step's reaction:
+
+    - `unmapped-flow` (error): a mapped source atom is absent from the
+      reactants, or a mapped target atom is absent from the products.
+    - `flow-source-not-broken` (error): the mapped source atom's
+      bond-order sum did not decrease across the step (it lost no
+      bond/electron pair).
+    - `flow-target-not-formed` (error): the mapped target atom's
+      bond-order sum did not increase across the step.
+    - `unmapped-flow` (warning): a flow endpoint is plain verbatim
+      text with no atom map, so it cannot be checked.
+
+    Plain-text flows keep their historical opaqueness (a warning, never
+    an error); mapped flows are validated against the parsed step
+    reaction's reactant and product structures. The step reaction is
+    only parsed when at least one flow endpoint carries a map."""
+    diagnostics: list[Diagnostic] = []
+    for node in walk(formula):
+        if not isinstance(node, Mechanism):
+            continue
+        for step in node.steps:
+            flows = step.flows or []
+            if not flows:
+                continue
+            mapped = any(f.source_map or f.target_map for f in flows)
+            reaction = _flow_reaction_for(step) if mapped else None
+            reactants = ({} if reaction is None
+                         else _flow_bond_orders(reaction.reactants))
+            products = ({} if reaction is None
+                        else _flow_bond_orders(reaction.products))
+            for flow in flows:
+                _check_flow(step, flow, node, reactants, products, diagnostics)
+    return diagnostics
+
+
 # -- registry ------------------------------------------------------------
 
 # Check registry. Each entry maps a name to its check function;
@@ -815,6 +974,7 @@ register("identifier_consistency", identifier_consistency)
 register("identifier_format", identifier_format)
 register("identity_cross_check", identity_cross_check)
 register("isotope_sanity", isotope_sanity)
+register("mechanism_flow", mechanism_flow)
 register("spectrum_peaks", spectrum_peaks)
 register("unclosed_ring", unclosed_ring)
 register("valence", valence)

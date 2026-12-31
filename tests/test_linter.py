@@ -176,8 +176,8 @@ def test_registry_names_mirror_the_reference():
     assert list(linter.REGISTRY) == [
         "balance", "bracket_balance", "charge_balance", "crystal_sanity",
         "element_validation", "identifier_consistency", "identifier_format",
-        "identity_cross_check", "isotope_sanity", "spectrum_peaks",
-        "unclosed_ring", "valence", "zmatrix_references"]
+        "identity_cross_check", "isotope_sanity", "mechanism_flow",
+        "spectrum_peaks", "unclosed_ring", "valence", "zmatrix_references"]
 
 
 def test_composed_registry_runs_a_subset():

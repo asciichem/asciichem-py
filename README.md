@@ -402,6 +402,40 @@ xyz = write_xyz(coords)                # canonical XYZ records
   grammar explicitly; `-t reaction-smiles|sdf|xyz` emits it. Multi-record
   parse results render one record per output line/block.
 
+## Atom-mapped mechanisms
+
+Mechanism electron-flow markers bind to reaction atoms through the
+`@map(n)` atom maps (asciichem-ruby#351):
+
+```python
+from asciichem import linter, parse_text
+from asciichem.text import render
+
+src = ("mechanism{\n  s1: C@map(1)-Br@map(2) + O@map(3) -> "
+       "C@map(1)-O@map(3) + Br@map(2) | flow: :2 > :3\n}")
+formula = parse_text(src)
+flow = formula.nodes[0].steps[0].flows[0]
+flow.source      # ":2"
+flow.target      # ":3"
+flow.source_map  # "2"
+flow.target_map  # "3"
+render(formula)  # round-trips the :N endpoints
+linter.run(formula)  # [] (clean reaction centre)
+```
+
+- **Mapped flow endpoints** — any flow endpoint may be `:N` (an atom
+  map id) instead of plain text; mixed flows such as `C-Br > :1` are
+  allowed. The wire form carries `sourceAtomMap` / `targetAtomMap`
+  beside the canonical `source` / `target` endpoint text, and CML
+  round-trips through the mechanism text carrier.
+- **Reaction-centre validation** (the `mechanism_flow` linter check)
+  parses each step's reaction and compares the mapped atoms'
+  bond-order sums across the reactants and products:
+  `flow-source-not-broken` (source atom keeps its bonds),
+  `flow-target-not-formed` (target atom gains no bond), and
+  `unmapped-flow` (a mapped atom absent from its expected side is an
+  error; a plain-text endpoint with no map is a warning).
+
 ## Conformance claim
 
 Verified in CI against the [asciichem-tests](https://github.com/asciichem/asciichem-tests)
