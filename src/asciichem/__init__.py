@@ -3,7 +3,7 @@
 parse("H_2O").to_text()      canonical AsciiChem text (round-trip contract)
 parse("H_2O").to_model_json()   asciichem-model v1 wire JSON
 """
-from .model import AsciiChemError, ParseError
+from .model import AsciiChemError, ParseError, LimitError
 from .engine import parse_text
 from .text import render
 from .mathml import render_mathml
@@ -23,7 +23,7 @@ __all__ = ["parse_text", "from_model_json", "to_model_json", "to_wire",
            "render_structural_svg", "render_svg",
            "parse_cml", "to_cml",
            "to_unicode", "display",
-           "AsciiChemError", "ParseError", "__version__"]
+           "AsciiChemError", "ParseError", "LimitError", "__version__"]
 
 
 def _render(node):

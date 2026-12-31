@@ -122,6 +122,20 @@ asciichem.to_unicode("^14C_6H_12O_6 + 6O_2 -> 6CO_2 + 6H_2O")
 # '¹⁴C₆H₁₂O₆ + 6O₂ → 6CO₂ + 6H₂O'
 ```
 
+## Resource limits
+
+Untrusted input is capped before the parser runs (issue
+[asciichem-rs#144](https://github.com/asciichem/asciichem-rs/issues/144)):
+
+| limit | value | constant |
+|---|---|---|
+| input size | 1 MiB | `asciichem.limits.MAX_INPUT_BYTES` |
+| bracket nesting depth | 32 | `asciichem.limits.MAX_NESTING_DEPTH` |
+
+A violation raises `LimitError` (a `ParseError` subclass) with the message
+`input limit exceeded: ...`. The nesting scan skips quoted text and backtick
+math; SMILES and molfile inputs are size-capped only.
+
 ## Conformance claim
 
 Verified in CI against the [asciichem-tests](https://github.com/asciichem/asciichem-tests)

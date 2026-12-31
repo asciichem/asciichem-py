@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 
 from .model import Atom, Bond, Formula, Molecule, ParseError
+from .limits import check as check_limits
 from .structure import Edge, build_graph, linearize
 from .perception import aromatic_rings, hydrogen_valence_sum, implicit_hydrogens
 
@@ -355,6 +356,7 @@ def _capitalize(s: str) -> str:
 
 
 def parse_smiles(smiles: str) -> Formula:
+    check_limits(smiles, nesting=False)
     return SmilesParser(smiles).parse()
 
 
