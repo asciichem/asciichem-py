@@ -51,6 +51,10 @@ from asciichem.inchi import RdkitEngine, ChemomerEngine, set_engine
 linter.run(parse_text("H_2 + O_2 -> H_2O"))   # [error] Reaction is not balanced: O: 2 vs 1
 resolver.resolve(value="50-78-2", convention="cas")   # Substance with per-identifier provenance
 citation.to_xml(substance)                    # dataset-type Relaton bibitem (through leptris)
+citation.to_bibtex(substance)                 # @misc{InChIKey, ..., note={...}}
+citation.to_csl_json(substance)               # CSL-JSON dataset item
+citation.to_ris(substance)                    # TY  - DATA ... ER  -
+citation.write(substance, "bibtex")           # relaton (default) | bibtex | csl | ris
 identifiers.valid("cas", "50-78-2")           # offline CAS checksum validation
 ```
 
@@ -59,9 +63,21 @@ automatically (RDKit first, else chemomer); in library code register
 one with `set_engine(RdkitEngine())` or `set_engine(ChemomerEngine())`.
 
 Sources self-register (PubChem, OPSIN, CAS Common Chemistry — CC BY-NC
-4.0, default-on per the maintainer decision of 2026-11-11); the
-transport is injectable for offline runs, the TTL cache lives in the
-user cache dir, and one dead endpoint never poisons the fan-out.
+4.0, default-on per the maintainer decision of 2026-11-11 — Wikidata —
+CC0 1.0, ChEBI — CC BY 4.0, ChEMBL — CC BY-SA 3.0); attribution and
+licence ride every record. `resolver.resolve` stops at the first
+answering source in registration order, and a source-level failure
+falls through to the next. The transport is injectable for offline
+runs, the TTL cache lives in the user cache dir, and one dead endpoint
+never poisons the fan-out. Callers that must stay NC/SA-free limit the
+set explicitly (`sources=[...]` or the metanorma plugin's
+`asciichem-sources` attribute).
+
+Keyed lookups: `wikidata` (name/cas/inchi/inchikey/smiles), `chebi`
+(name/cas/inchi/inchikey/smiles), `chembl`
+(name/inchi/inchikey/smiles). The CLI exposes the citation formats via
+`asciichem cite --format|-t relaton|bibtex|csl|ris` and the new sources
+via `asciichem resolve --source chebi` (etc.).
 
 ### Sphinx: the `.. asciichem::` directive
 

@@ -73,10 +73,18 @@ def cache():
 
 
 PINNED = "2026-01-05T09:30:00Z"
+FIXTURES = Path(__file__).parent / "fixtures" / "resolver"
+
+
+def fixture_body(source: str) -> str:
+    """A recorded source response from the resolver test fixtures."""
+    return (FIXTURES / source / "aspirin.json").read_text(encoding="utf-8")
 
 
 def test_registry_carries_the_shipped_sources_in_order():
-    assert list(resolver.adapters) == ["pubchem", "opsin", "common_chemistry"]
+    assert list(resolver.adapters) == [
+        "pubchem", "opsin", "common_chemistry",
+        "wikidata", "chebi", "chembl"]
 
 
 def test_unknown_source_is_a_clear_error():
@@ -381,3 +389,263 @@ def test_provenance_note_text():
     assert Provenance(source="s", source_version="1.0",
                       attribution="A").note_text() == \
         "Retrieved from s; version 1.0; A"
+
+
+def test_wikidata_registers_and_supports_the_documented_conventions():
+    assert resolver.adapters["wikidata"] is resolver.Wikidata
+    adapter = resolver.Wikidata()
+    for convention in ("name", "cas", "inchi", "inchikey",
+                       "smiles", "canonical-smiles"):
+        assert adapter.supports(convention), convention
+
+
+def test_wikidata_resolves_aspirin_from_the_recorded_sparql_response(cache):
+    substance = resolver.Wikidata().resolve(
+        value="BSYNRYMUTXBXSQ-UHFFFAOYSA-N", convention="inchikey",
+        fetch=RecordedFetch(fixture_body("wikidata")), cache=cache,
+        now=PINNED)
+    assert substance.preferred_name == "aspirin"
+    assert substance.identifier_value("wikidata-qid") == "Q18216"
+    assert substance.identifier_value("cas") == "50-78-2"
+    assert substance.identifier_value("inchikey") == \
+        "BSYNRYMUTXBXSQ-UHFFFAOYSA-N"
+    assert substance.identifier_value("inchi") == (
+        "InChI=1S/C9H8O4/c1-6(10)13-8-5-3-2-4-7(8)9(11)12/h2-5H,"
+        "1H3,(H,11,12)")
+    assert substance.identifier_value("canonical-smiles") == \
+        "CC(=O)OC1=CC=CC=C1C(=O)O"
+    assert substance.structure is not None
+    # Identifier order is load-bearing for citation keywords.
+    assert [i.convention for i in substance.identifiers] == [
+        "wikidata-qid", "cas", "inchikey", "inchi", "canonical-smiles"]
+    provenance = substance.identifiers[0].provenance
+    assert provenance.source == "wikidata"
+    assert provenance.attribution == "Wikidata (CC0 1.0)"
+    assert provenance.retrieved_at == PINNED
+
+
+def test_wikidata_builds_a_sparql_url_per_convention(cache):
+    fetch = RecordedFetch(None)
+    adapter = resolver.Wikidata()
+    for convention in ("name", "cas", "inchi", "inchikey", "smiles"):
+        adapter.resolve(value="50-78-2", convention=convention,
+                        fetch=fetch, cache=cache)
+    urls = [url for url, _ in fetch.calls]
+    assert len(urls) == 5
+    assert all(url.startswith(
+        "https://query.wikidata.org/sparql?format=json&query=")
+        for url in urls)
+    assert "wdt%3AP235" in urls[3]
+    assert "rdfs%3Alabel" in urls[0]
+
+
+def test_wikidata_escapes_sparql_literals():
+    query = resolver.Wikidata().query_for('a"b\\c', "name")
+    assert 'rdfs:label "a\\"b\\\\c"@en' in query
+
+
+def test_wikidata_empty_result_is_none(cache):
+    assert resolver.Wikidata().resolve(
+        value="nonsense", convention="name",
+        fetch=RecordedFetch('{"results":{"bindings":[]}}'),
+        cache=cache) is None
+
+
+def test_chebi_registers_and_supports_the_documented_conventions():
+    assert resolver.adapters["chebi"] is resolver.Chebi
+    adapter = resolver.Chebi()
+    for convention in ("name", "cas", "inchi", "inchikey",
+                       "smiles", "canonical-smiles"):
+        assert adapter.supports(convention), convention
+
+
+def test_chebi_resolves_aspirin_from_the_recorded_search_response(cache):
+    substance = resolver.Chebi().resolve(
+        value="BSYNRYMUTXBXSQ-UHFFFAOYSA-N", convention="inchikey",
+        fetch=RecordedFetch(fixture_body("chebi")), cache=cache, now=PINNED)
+    assert substance.preferred_name == "acetylsalicylic acid"
+    assert substance.formula == "C9H8O4"
+    assert substance.molecular_weight == 180.159
+    assert substance.identifier_value("chebi") == "CHEBI:15365"
+    assert substance.identifier_value("inchikey") == \
+        "BSYNRYMUTXBXSQ-UHFFFAOYSA-N"
+    assert substance.identifier_value("canonical-smiles") == \
+        "CC(=O)Oc1ccccc1C(=O)O"
+    assert substance.structure is not None
+    assert [i.convention for i in substance.identifiers] == [
+        "chebi", "inchikey", "inchi", "canonical-smiles"]
+    provenance = substance.identifiers[0].provenance
+    assert provenance.source == "chebi"
+    assert provenance.attribution == "ChEBI (CC BY 4.0)"
+    assert provenance.retrieved_at == PINNED
+
+
+def test_chebi_builds_the_es_search_url_with_the_escaped_term(cache):
+    fetch = RecordedFetch(None)
+    adapter = resolver.Chebi()
+    adapter.resolve(value="50-78-2", convention="cas",
+                    fetch=fetch, cache=cache)
+    adapter.resolve(value="a b:c", convention="name",
+                    fetch=fetch, cache=cache)
+    assert [url for url, _ in fetch.calls] == [
+        "https://www.ebi.ac.uk/chebi/backend/api/public/es_search/"
+        "?term=50-78-2",
+        "https://www.ebi.ac.uk/chebi/backend/api/public/es_search/"
+        "?term=a+b%3Ac",
+    ]
+    assert all(headers == {} for _, headers in fetch.calls)
+
+
+def test_chebi_empty_result_is_none(cache):
+    assert resolver.Chebi().resolve(
+        value="nonsense", convention="name",
+        fetch=RecordedFetch('{"results":[]}'), cache=cache) is None
+
+
+def test_chembl_registers_and_supports_the_documented_conventions():
+    assert resolver.adapters["chembl"] is resolver.Chembl
+    adapter = resolver.Chembl()
+    for convention in ("name", "inchi", "inchikey", "smiles",
+                       "canonical-smiles"):
+        assert adapter.supports(convention), convention
+    assert not adapter.supports("cas")
+
+
+def test_chembl_resolves_aspirin_from_the_recorded_molecule_response(cache):
+    substance = resolver.Chembl().resolve(
+        value="BSYNRYMUTXBXSQ-UHFFFAOYSA-N", convention="inchikey",
+        fetch=RecordedFetch(fixture_body("chembl")), cache=cache, now=PINNED)
+    assert substance.preferred_name == "ASPIRIN"
+    assert substance.formula == "C9H8O4"
+    assert substance.molecular_weight == 180.16
+    assert substance.identifier_value("chembl") == "CHEMBL25"
+    assert substance.identifier_value("inchikey") == \
+        "BSYNRYMUTXBXSQ-UHFFFAOYSA-N"
+    assert substance.identifier_value("canonical-smiles") == \
+        "CC(=O)Oc1ccccc1C(=O)O"
+    assert substance.structure is not None
+    assert [i.convention for i in substance.identifiers] == [
+        "chembl", "inchikey", "inchi", "canonical-smiles"]
+    provenance = substance.identifiers[0].provenance
+    assert provenance.source == "chembl"
+    assert provenance.attribution == "ChEMBL (CC BY-SA 3.0)"
+    assert provenance.retrieved_at == PINNED
+
+
+def test_chembl_builds_the_filtered_molecule_url_per_convention(cache):
+    fetch = RecordedFetch(None)
+    adapter = resolver.Chembl()
+    adapter.resolve(value="aspirin", convention="name",
+                    fetch=fetch, cache=cache)
+    adapter.resolve(value="CC(=O)O", convention="smiles",
+                    fetch=fetch, cache=cache)
+    assert fetch.calls[0][0] == (
+        "https://www.ebi.ac.uk/chembl/api/data/molecule.json"
+        "?pref_name__iexact=aspirin")
+    assert ("molecule_structures__canonical_smiles__flexmatch="
+            "CC%28%3DO%29O") in fetch.calls[1][0]
+
+
+def test_chembl_empty_molecule_list_is_none(cache):
+    assert resolver.Chembl().resolve(
+        value="nonsense", convention="name",
+        fetch=RecordedFetch('{"molecules":[]}'), cache=cache) is None
+
+
+@pytest.mark.parametrize("adapter_class,convention", [
+    (resolver.Wikidata, "iupac-name"),
+    (resolver.Chebi, "iupac-name"),
+    (resolver.Chembl, "cas"),
+])
+def test_new_sources_reject_unsupported_conventions(adapter_class,
+                                                    convention, cache):
+    with pytest.raises(AsciiChemError, match="does not support"):
+        adapter_class().resolve(value="x", convention=convention,
+                                fetch=OfflineFetch(), cache=cache)
+
+
+@pytest.mark.parametrize("adapter_class,source", [
+    (resolver.Wikidata, "wikidata"),
+    (resolver.Chebi, "chebi"),
+    (resolver.Chembl, "chembl"),
+])
+def test_new_sources_surface_malformed_json(adapter_class, source, cache):
+    with pytest.raises(AsciiChemError,
+                       match=f"{source} returned malformed JSON"):
+        adapter_class().resolve(value="x", convention="name",
+                                fetch=RecordedFetch("<html>nope</html>"),
+                                cache=cache)
+
+
+def test_new_sources_keep_unparseable_smiles_as_identifier(cache):
+    body = {"results": {"bindings": [{
+        "item": {"value": "http://www.wikidata.org/entity/Q1"},
+        "smiles": {"value": "not a smiles at all"},
+    }]}}
+    substance = resolver.Wikidata().resolve(
+        value="x", convention="name", fetch=RecordedFetch(body), cache=cache)
+    assert substance.structure is None
+    assert substance.identifier_value("canonical-smiles") == \
+        "not a smiles at all"
+
+
+def test_resolve_short_circuits_on_the_first_answering_source(cache):
+    """resolve() stops at the first hit in registration order, so a
+    single-source lookup does not query the remaining sources."""
+    calls = []
+
+    class First(resolver.Adapter):
+        source_name = "first"
+        supported_conventions = ("cas",)
+
+        def fetch_record(self, *, value, convention, fetch, now=None):
+            calls.append("first")
+            return Substance(identifiers=[Identifier(
+                value=value, convention="cas",
+                provenance=self.default_provenance(now))])
+
+    class NeverCalled(resolver.Adapter):
+        source_name = "never_called"
+        supported_conventions = ("cas",)
+
+        def fetch_record(self, *, value, convention, fetch, now=None):
+            calls.append("never_called")
+            return Substance(identifiers=[Identifier(
+                value=value, convention="cas",
+                provenance=self.default_provenance(now))])
+
+    registry = {"first": First, "never_called": NeverCalled}
+    substance = resolver.resolve(
+        value="50-78-2", convention="cas", fetch=OfflineFetch(),
+        cache=cache, now=PINNED, registry=registry)
+    assert substance.provenance.source == "first"
+    assert calls == ["first"]
+
+
+def test_resolve_falls_through_a_failing_source_to_the_next(cache):
+    calls = []
+
+    class Failing(resolver.Adapter):
+        source_name = "failing"
+        supported_conventions = ("cas",)
+
+        def fetch_record(self, *, value, convention, fetch, now=None):
+            calls.append("failing")
+            raise AsciiChemError("HTTP 401: Unauthorized")
+
+    class Healthy(resolver.Adapter):
+        source_name = "healthy"
+        supported_conventions = ("cas",)
+
+        def fetch_record(self, *, value, convention, fetch, now=None):
+            calls.append("healthy")
+            return Substance(identifiers=[Identifier(
+                value=value, convention="cas",
+                provenance=self.default_provenance(now))])
+
+    registry = {"failing": Failing, "healthy": Healthy}
+    substance = resolver.resolve(
+        value="50-78-2", convention="cas", fetch=OfflineFetch(),
+        cache=cache, now=PINNED, registry=registry)
+    assert substance.provenance.source == "healthy"
+    assert calls == ["failing", "healthy"]

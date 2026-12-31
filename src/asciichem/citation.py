@@ -19,6 +19,8 @@ same substances; a wire-shape change re-records them against the
 reference in a corpus PR - never per-implementation."""
 from __future__ import annotations
 
+import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional, cast
@@ -69,6 +71,38 @@ def _cc_identifier(substance: Substance) -> Optional[str]:
     return f"CAS RN {cas}" if cas else None
 
 
+def _wikidata_link(substance: Substance) -> Optional[str]:
+    qid = substance.identifier_value("wikidata-qid")
+    return f"https://www.wikidata.org/wiki/{qid}" if qid else None
+
+
+def _wikidata_identifier(substance: Substance) -> Optional[str]:
+    qid = substance.identifier_value("wikidata-qid")
+    return f"Wikidata {qid}" if qid else None
+
+
+def _chebi_link(substance: Substance) -> Optional[str]:
+    chebi_id = substance.identifier_value("chebi")
+    return (f"https://www.ebi.ac.uk/chebi/searchId.do?chebiId={chebi_id}"
+            if chebi_id else None)
+
+
+def _chebi_identifier(substance: Substance) -> Optional[str]:
+    chebi_id = substance.identifier_value("chebi")
+    return f"ChEBI {chebi_id}" if chebi_id else None
+
+
+def _chembl_link(substance: Substance) -> Optional[str]:
+    chembl_id = substance.identifier_value("chembl")
+    return (f"https://www.ebi.ac.uk/chembl/compound_report_card/"
+            f"{chembl_id}/" if chembl_id else None)
+
+
+def _chembl_identifier(substance: Substance) -> Optional[str]:
+    chembl_id = substance.identifier_value("chembl")
+    return f"ChEMBL {chembl_id}" if chembl_id else None
+
+
 def _default_identifier(substance: Substance) -> Optional[str]:
     key = substance.identifiers[0] if substance.identifiers else None
     return f"{key.convention}: {key.value}" if key else None
@@ -86,12 +120,38 @@ PROFILES: dict[str, Profile] = {
         link_for=_cc_link,
         identifier_for=_cc_identifier,
     ),
+    "wikidata": Profile(
+        publisher="Wikidata, Wikimedia Foundation",
+        link_for=_wikidata_link,
+        identifier_for=_wikidata_identifier,
+    ),
+    "chebi": Profile(
+        publisher="ChEBI, European Bioinformatics Institute (EMBL-EBI)",
+        link_for=_chebi_link,
+        identifier_for=_chebi_identifier,
+    ),
+    "chembl": Profile(
+        publisher="ChEMBL, European Bioinformatics Institute (EMBL-EBI)",
+        link_for=_chembl_link,
+        identifier_for=_chembl_identifier,
+    ),
 }
 
 # The fallback profile for sources without a dedicated entry: no
 # publisher override, no link, and the document identifier is the
 # substance's first identifier.
 DEFAULT_PROFILE = Profile(identifier_for=_default_identifier)
+
+# The citation format writers (#349): Relaton XML (default), BibTeX,
+# CSL-JSON, and RIS.
+FORMATS = ("relaton", "bibtex", "csl", "ris")
+
+# LaTeX special-character escapes for BibTeX field values.
+BIBTEX_ESCAPES = {
+    "\\": r"\textbackslash{}", "{": r"\{", "}": r"\}",
+    "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#",
+    "_": r"\_", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
+}
 
 
 @dataclass
@@ -114,31 +174,95 @@ def bibitem(substance: Substance) -> Bibitem:
     """Builds the Relaton dataset-type bibitem payload for the
     substance as cited from its recorded source. Raises when the
     substance carries no provenance (hand-built, not resolved)."""
-    provenance = substance.provenance
-    if provenance is None or not provenance.source:
-        raise CitationError(
-            "substance has no provenance - resolve it first "
-            "(asciichem.resolver)")
+    provenance = _require_provenance(substance)
     profile = PROFILES.get(provenance.source, DEFAULT_PROFILE)
-    publisher = profile.publisher or provenance.source
-    identifier = profile.identifier_for(substance) or \
-        f"{provenance.source} substance"
+    fields = _fields(substance, profile, provenance)
     return Bibitem(
         bibitem_type="dataset",
-        title=f"{_title_base(substance)} - {publisher} substance record",
-        docidentifier_type=provenance.source,
-        docidentifier=identifier,
-        publisher=publisher,
-        accessed_on=_accessed_on(provenance),
-        link=profile.link_for(substance),
-        keywords=[f"{i.convention}={i.value}" for i in substance.identifiers],
-        note=provenance.note_text(),
+        title=fields["title"],
+        docidentifier_type=fields["docidentifier_type"],
+        docidentifier=fields["docidentifier"],
+        publisher=fields["publisher"],
+        accessed_on=fields["accessed_on"],
+        link=fields["link"],
+        keywords=fields["keywords"],
+        note=fields["note"],
     )
 
 
 def to_xml(substance: Substance) -> str:
     """The bibitem XML (what a document pipeline embeds)."""
     return _serialize(bibitem(substance))
+
+
+def write(substance: Substance, format: str = "relaton") -> str:
+    """The citation format writers (#349): Relaton XML (default),
+    BibTeX, CSL-JSON, and RIS. One citation per (substance, source)."""
+    name = str(format)
+    if name == "relaton":
+        return to_xml(substance)
+    if name == "bibtex":
+        return to_bibtex(substance)
+    if name in ("csl", "csl-json", "csl_json"):
+        return to_csl_json(substance)
+    if name == "ris":
+        return to_ris(substance)
+    raise CitationError(
+        f"unknown citation format {format!r} "
+        f"(formats: {', '.join(FORMATS)})")
+
+
+def to_bibtex(substance: Substance) -> str:
+    """BibTeX @misc entry: deterministic key (InChIKey else
+    source:convention:value), title, year, howpublished = \\url{link}
+    when the source has a link, and a note carrying the identifier,
+    source, retrieval date, and provenance attribution."""
+    data = _citation_data(substance)
+    lines = ["@misc{" + data["key"] + ","]
+    lines.append(f"  title = {{{_bibtex_escape(data['title'])}}},")
+    lines.append(f"  year = {{{data['year']}}},")
+    if data["link"]:
+        lines.append("  howpublished = {\\url{" + data["link"] + "}},")
+    lines.append(f"  note = {{{_bibtex_escape(data['note'])}}}")
+    lines.append("}")
+    return "\n".join(lines)
+
+
+def to_csl_json(substance: Substance) -> str:
+    """CSL-JSON item (one object, compact, fixed key order)."""
+    data = _citation_data(substance)
+    item: dict = {
+        "id": data["key"],
+        "type": "dataset",
+        "title": data["title"],
+        "publisher": data["publisher"],
+    }
+    if data["link"]:
+        item["URL"] = data["link"]
+    item["accessed"] = {
+        "date-parts": [[int(part) for part in data["accessed_on"].split("-")]]
+    }
+    item["note"] = data["note"]
+    item["keyword"] = ", ".join(data["keywords"])
+    return json.dumps(item, separators=(",", ":"), ensure_ascii=False)
+
+
+def to_ris(substance: Substance) -> str:
+    """RIS record: TY DATA with TI/AU/PY/UR/N1/ID/KW fields and the
+    ER terminator."""
+    data = _citation_data(substance)
+    lines = ["TY  - DATA",
+             f"TI  - {data['title']}",
+             f"AU  - {data['publisher']}",
+             f"PY  - {data['year']}"]
+    if data["link"]:
+        lines.append(f"UR  - {data['link']}")
+    lines.append(f"N1  - {data['note']}")
+    lines.append(f"ID  - {data['key']}")
+    for keyword in data["keywords"]:
+        lines.append(f"KW  - {keyword}")
+    lines.append("ER  - ")
+    return "\n".join(lines)
 
 
 def relaton_payload(substance: Substance) -> Bibitem:
@@ -189,6 +313,81 @@ def for_molecule(molecule: Molecule, cache: Optional[Cache] = None,
 
 # -- payload fields ------------------------------------------------------
 
+def _require_provenance(substance: Substance) -> Provenance:
+    provenance = substance.provenance
+    if provenance is None or not provenance.source:
+        raise CitationError(
+            "substance has no provenance - resolve it first "
+            "(asciichem.resolver)")
+    return provenance
+
+
+def _fields(substance: Substance, profile: Profile,
+            provenance: Provenance) -> dict:
+    """The version-independent citation fields shared by every format
+    writer: the Relaton payload and the plain-text formats."""
+    publisher = profile.publisher or provenance.source
+    identifier = profile.identifier_for(substance) or \
+        f"{provenance.source} substance"
+    return {
+        "title": f"{_title_base(substance)} - {publisher} substance record",
+        "docidentifier_type": provenance.source,
+        "docidentifier": identifier,
+        "publisher": publisher,
+        "accessed_on": _accessed_on(provenance),
+        "link": profile.link_for(substance),
+        "keywords": [f"{i.convention}={i.value}" for i in substance.identifiers],
+        "note": provenance.note_text(),
+    }
+
+
+def _citation_data(substance: Substance) -> dict:
+    """The citation fields shared by the plain-text formats (BibTeX,
+    CSL-JSON, RIS): the Relaton fields plus the deterministic entry
+    key, year, and note text."""
+    provenance = _require_provenance(substance)
+    profile = PROFILES.get(provenance.source, DEFAULT_PROFILE)
+    fields = _fields(substance, profile, provenance)
+    return {
+        "key": _entry_key(substance, provenance),
+        "title": fields["title"],
+        "publisher": fields["publisher"],
+        "year": fields["accessed_on"][:4],
+        "accessed_on": fields["accessed_on"],
+        "link": fields["link"],
+        "keywords": fields["keywords"],
+        "note": _note_text(fields, provenance),
+    }
+
+
+def _entry_key(substance: Substance, provenance: Provenance) -> str:
+    """Deterministic entry key: the InChIKey when present, otherwise
+    source:convention:value of the first identifier, sanitized to
+    BibTeX-key-safe characters."""
+    key = substance.identifier_value("inchikey")
+    if key:
+        return key
+    first = substance.identifiers[0] if substance.identifiers else None
+    raw = (f"{provenance.source}:{first.convention}:{first.value}"
+           if first else str(provenance.source))
+    return re.sub(r"[^A-Za-z0-9:._-]", "_", raw)
+
+
+def _note_text(fields: dict, provenance: Provenance) -> str:
+    """The note: identifier, source, retrieval date, and the
+    provenance sentence (version + attribution) when it has content."""
+    parts = [fields["docidentifier"], f"source: {provenance.source}",
+             f"retrieved: {fields['accessed_on']}"]
+    provenance_note = provenance.note_text()
+    if provenance_note:
+        parts.append(provenance_note)
+    return "; ".join(part for part in parts if part)
+
+
+def _bibtex_escape(text: str) -> str:
+    return "".join(BIBTEX_ESCAPES.get(char, char) for char in str(text))
+
+
 def _title_base(substance: Substance) -> str:
     return (substance.preferred_name
             or substance.identifier_value("cas")
@@ -213,7 +412,8 @@ def _lookup_key(molecule: Molecule) -> tuple[str, Optional[str]]:
     """First identifier the resolver can look up by, in preference
     order: unambiguous registry keys before names."""
     for identifier in molecule.identifiers:
-        if identifier.convention in ("cas", "inchikey", "pubchem-cid"):
+        if identifier.convention in ("cas", "inchikey", "pubchem-cid",
+                                     "chebi", "chembl", "wikidata-qid"):
             return identifier.convention, identifier.value
     if molecule.names:
         return "name", molecule.names[0].content

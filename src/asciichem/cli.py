@@ -184,6 +184,8 @@ def _build_parser() -> argparse.ArgumentParser:
     cite = subparsers.add_parser("cite", help=_COMMAND_HELP["cite"],
                                  description=_COMMAND_HELP["cite"])
     _add_resolution_options(cite)
+    cite.add_argument("-t", "--format", default="relaton",
+                      help="Citation format: relaton|bibtex|csl|ris")
     return parser
 
 
@@ -618,10 +620,10 @@ def _cmd_cite(args, out, err) -> None:
                        "give one of --cas/--name/--cid/--inchikey/--smiles")
     substance = _resolve_substance(args, value, convention, prefix)
     try:
-        xml = citation.to_xml(substance)
+        output = citation.write(substance, args.format)
     except AsciiChemError as exc:
         raise _failure(4, prefix, exc) from exc
-    _emit(out, xml)
+    _emit(out, output)
 
 
 def _resolve_substance(args, value: str, convention: str, prefix: str):

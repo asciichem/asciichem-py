@@ -1,8 +1,10 @@
 """Shared-corpus conformance: the citation family (suite 0.11.0).
 For `substance` (the wire record, retrievedAt pinned) the citation
 layer must emit exactly the `bibitem` bytes - byte-equal, no
-trailing newline. A case with `rejected: true` must be rejected (a
-substance without provenance is not citable)."""
+trailing newline - and, when the case carries them, the `bibtex`,
+`csl`, and `ris` golden bytes (the format writers, #349). A case
+with `rejected: true` must be rejected (a substance without
+provenance is not citable)."""
 import json
 import os
 from pathlib import Path
@@ -42,11 +44,25 @@ def test_citation_golden(case):
     assert emitted == case["bibitem"], (
         f'{case["id"]}: bibitem bytes differ from the golden '
         "(byte-equal, no trailing newline)")
+    if "bibtex" in case:
+        assert citation.to_bibtex(substance) == case["bibtex"], (
+            f'{case["id"]}: bibtex bytes differ from the golden '
+            "(byte-equal, no trailing newline)")
+    if "csl" in case:
+        assert citation.to_csl_json(substance) == case["csl"], (
+            f'{case["id"]}: csl bytes differ from the golden '
+            "(compact, fixed key order, no trailing newline)")
+    if "ris" in case:
+        assert citation.to_ris(substance) == case["ris"], (
+            f'{case["id"]}: ris bytes differ from the golden '
+            "(byte-equal, no trailing newline)")
     # The documented child-element order (the sequence in which
-    # element kinds appear; keywords repeat per identifier).
-    order = _child_order(emitted)
-    assert order == case["ordering"], (
-        f'{case["id"]}: child order {order} != {case["ordering"]}')
+    # element kinds appear; keywords repeat per identifier) when the
+    # case pins it.
+    if "ordering" in case:
+        order = _child_order(emitted)
+        assert order == case["ordering"], (
+            f'{case["id"]}: child order {order} != {case["ordering"]}')
 
 
 def _child_order(xml: str) -> list[str]:
