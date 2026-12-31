@@ -26,6 +26,7 @@ without an XML declaration."""
 from __future__ import annotations
 
 import base64
+from typing import cast
 
 from leptris import Document, Element, fromstring, tostring
 
@@ -94,7 +95,7 @@ def _render_text_alternatives(node) -> str:
     else:
         text = "".join(child.content for child in node.nodes)
     root.text = text
-    return tostring(document, encoding="unicode")
+    return cast(str, tostring(document, encoding="unicode"))
 
 
 def _render_alternatives_root(node) -> str:
@@ -103,7 +104,7 @@ def _render_alternatives_root(node) -> str:
     root = document.create_element("alternatives")
     _attach_alternatives(root, math, node)
     document.set_root(root)
-    return tostring(document, encoding="unicode")
+    return cast(str, tostring(document, encoding="unicode"))
 
 
 def _render_block(node) -> str:
@@ -113,7 +114,7 @@ def _render_block(node) -> str:
     alternatives = root.create_child("alternatives")
     _attach_alternatives(alternatives, math, node)
     document.set_root(root)
-    return tostring(document, encoding="unicode")
+    return cast(str, tostring(document, encoding="unicode"))
 
 
 def _attach_alternatives(alternatives, math, node) -> None:
