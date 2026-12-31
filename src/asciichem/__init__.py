@@ -19,6 +19,7 @@ from .cif import parse_cif, write_cif
 from .jcamp import parse_jcamp
 from .mhchem import parse_mhchem, translate_mhchem
 from .omml import render_omml
+from .jats import render_jats
 from .reaction_smiles import parse_reaction_smiles, write_reaction_smiles
 from .sdf import parse_sdf, write_sdf
 from .smiles import parse_smarts
@@ -38,7 +39,8 @@ __all__ = ["parse_text", "from_model_json", "to_model_json", "to_wire",
            "parse_cml", "to_cml",
            "to_unicode", "display",
            "parse_cif", "write_cif", "parse_jcamp", "render_spectrum_plot",
-           "parse_mhchem", "translate_mhchem", "render_omml", "FormatError",
+           "parse_mhchem", "translate_mhchem", "render_omml", "render_jats",
+           "FormatError",
            "parse_reaction_smiles", "write_reaction_smiles", "parse_smarts",
            "parse_sdf", "write_sdf", "parse_xyz", "write_xyz",
            "balance", "mass", "oxidation", "format_mass", "format_oxidation",

@@ -129,6 +129,16 @@ family). In the math-less posture the embedded-math source degrades into a
 plain `<m:oMath><m:r><m:t>…` run, the same degradation contract as the
 other math formats.
 
+`render_jats(node)` / `convert -t jats` emits JATS-compatible inline
+markup, serialized through leptris: a fragment (no XML declaration)
+rooted at `<alternatives xmlns:xlink="http://www.w3.org/1999/xlink">`
+holding `<math>` (the MathML rendering) and, for structures, an
+`<inline-graphic xlink:href="data:image/svg+xml;base64,..."/>` carrying
+the SVG rendering. Reactions and cascades are block-level and wrap
+their `<alternatives>` in `<disp-formula>`. Embedded-math-only nodes
+omit the graphic; plain text renders as escaped text inside
+`<alternatives>`.
+
 ### Notebooks (Jupyter): rich display and Unicode text
 
 In Jupyter/Colab a parsed formula displays as inline HTML, an SVG diagram and
