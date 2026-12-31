@@ -19,7 +19,7 @@ from typing import Optional, Union
 
 from . import periodic_table, text as text_renderer
 from .engine import parse_text
-from .model import (Adduct, AsciiChemError, Atom, Bond,
+from .model import (Adduct, AsciiChemError, Atom, Bond, Electron,
                     ElectronConfiguration, EmbeddedMath, Formula, Group,
                     Molecule, Reaction, ReactionCascade, Text)
 
@@ -79,6 +79,9 @@ def _walk(node, elements: dict[str, int],
     elif isinstance(node, Adduct):
         for component in node.components:
             _walk(component, elements, isotopes, acc, mult, False)
+    elif isinstance(node, Electron):
+        coefficient = 1 if top else node.stoichiometric_coefficient()
+        acc["charge"] += node.charge_value() * mult * coefficient
     elif isinstance(node, Atom):
         _walk_atom(node, elements, isotopes, acc, mult)
     elif isinstance(node, (Bond, EmbeddedMath, Text, ElectronConfiguration)):

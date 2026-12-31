@@ -12,10 +12,13 @@ from .layout import Point, layout_molecule, unclosed_ring_atoms
 from .model import (Adduct,
     Atom,
     Bond,
+    Cell,
+    Electron,
     EmbeddedMath,
     ElectronConfiguration,
     Formula,
     Group,
+    HalfCell,
     Mechanism,
     Molecule,
     Node,
@@ -455,6 +458,23 @@ def _segments_for(node: Node) -> list[_Segment]:
         return [s for child in node.nodes for s in _segments_for(child)]
     if isinstance(node, Atom):
         return _atom_segments(node)
+    if isinstance(node, Electron):
+        segments = []
+        if node.coefficient is not None:
+            segments.append(_seg(node.coefficient, 0.0))
+        segments.append(_seg("e", 0.0))
+        segments.append(_seg(node.charge, -6.0))
+        return segments
+    if isinstance(node, HalfCell):
+        segments = []
+        for index, species in enumerate(node.species):
+            if index > 0:
+                segments.append(_seg(" | ", 0.0))
+            segments.extend(_segments_for(species))
+        return segments
+    if isinstance(node, Cell):
+        return (_segments_for(node.left) + [_seg(" || ", 0.0)]
+                + _segments_for(node.right))
     if isinstance(node, Group):
         segments = [_seg(node.open_char, 0.0)]
         for child in node.nodes:

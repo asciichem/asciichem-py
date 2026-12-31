@@ -23,8 +23,8 @@ from __future__ import annotations
 import re
 from typing import Any, Callable
 
-from .model import (Adduct,Atom, Bond, Calculation, Crystal, ElectronConfiguration, PHASE_SPELLINGS, 
-                    EmbeddedMath, Formula, Group, Mechanism, Molecule, Node,
+from .model import (Adduct,Atom, Bond, Calculation, Cell, Crystal, Electron, ElectronConfiguration, PHASE_SPELLINGS, 
+                    EmbeddedMath, Formula, Group, HalfCell, Mechanism, Molecule, Node,
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
                     STEREO_LETTER)
 from .math_plurimath import latex_for_source
@@ -108,6 +108,22 @@ def _molecule(m: Molecule) -> str:
 @_formats(Adduct)
 def _adduct(a: Adduct) -> str:
     return "\\cdot ".join(render(c) for c in a.components)
+
+
+@_formats(Electron)
+def _electron(e: Electron) -> str:
+    prefix = "" if not e.coefficient else str(e.coefficient)
+    return f"{prefix}e^{wrap(e.charge)}"
+
+
+@_formats(HalfCell)
+def _half_cell(h: HalfCell) -> str:
+    return " | ".join(render(s) for s in h.species)
+
+
+@_formats(Cell)
+def _cell(c: Cell) -> str:
+    return f"{render(c.left)} || {render(c.right)}"
 
 
 @_formats(Atom)

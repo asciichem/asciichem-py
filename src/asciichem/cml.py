@@ -65,9 +65,9 @@ from leptris import Document, tostring
 from leptris import ParseError as LeptrisParseError
 from leptris import sax
 
-from .model import (Adduct, Atom, AsciiChemError, Bond, Formula, Group, Molecule,
-                    Node, Reaction, ReactionCascade, ReactionConditions,
-                    diagnostic_label)
+from .model import (Adduct, Atom, AsciiChemError, Bond, Cell, Electron, Formula,
+                    Group, Molecule, Node, Reaction, ReactionCascade,
+                    ReactionConditions, diagnostic_label)
 from . import text as text_renderer
 from .engine import parse_text
 
@@ -107,7 +107,7 @@ ATOM_FIELDS: list[tuple[str, str]] = [
 # reference's TopLevel::HANDLERS).
 TOP_LEVEL_ELEMENTS = ("electronConfiguration", "embeddedMath", "text",
                       "crystal", "spectrum", "calculation", "zmatrix",
-                      "mechanism", "adduct")
+                      "mechanism", "adduct", "electron", "cell")
 
 # The per-reaction conditions channel: `aci:conditionsAbove` /
 # `aci:conditionsBelow` attributes on `<reaction>` (the reference's
@@ -238,6 +238,7 @@ class _MoleculeRecord:
     atoms: list
     bonds: list
     groups: list
+    title: Optional[str] = None
 
 
 @dataclasses.dataclass
@@ -331,6 +332,10 @@ def _top_level_payload(node) -> tuple[str, str]:
     source (the backticks are re-added on read)."""
     from .model import (Calculation, Crystal, ElectronConfiguration,
                         EmbeddedMath, Mechanism, Spectrum, Text, ZMatrix)
+    if isinstance(node, Electron):
+        return "electron", text_renderer.render(node)
+    if isinstance(node, Cell):
+        return "cell", text_renderer.render(node)
     if isinstance(node, ElectronConfiguration):
         return "electronConfiguration", text_renderer.render(node)
     if isinstance(node, EmbeddedMath):
@@ -503,6 +508,8 @@ def _total_formal_charge(atoms: list[_WireAtom]) -> Optional[str]:
 def _emit_molecule(parent, ids: _Ids, record: _MoleculeRecord) -> None:
     element = parent.create_child("molecule")
     element.set("id", ids.next_molecule())
+    if record.title is not None:
+        element.set("title", record.title)
     if record.coefficient is not None:
         element.set("count", record.coefficient)
     total = _total_formal_charge(record.atoms)
@@ -566,6 +573,15 @@ def _walk_reaction(ids: _Ids,
 
 
 def _walk_participant(ids: _Ids, node) -> tuple[_MoleculeRecord, bool]:
+    if isinstance(node, Electron):
+        # CML has no electron species: carry the term as an atom-less
+        # molecule titled `electron` (charge folded into the title when
+        # positive) with `count` for the coefficient - the reference
+        # adapter's mapping.
+        title = "electron" if node.charge == "-" else f"electron:{node.charge}"
+        return _MoleculeRecord(coefficient=node.coefficient, state=None,
+                               phase=None, atoms=[], bonds=[], groups=[],
+                               title=title), False
     if not isinstance(node, Molecule):
         raise CmlError(f"construct has no CML wire representation: "
                        f"reaction participant {_node_label(node)}")
@@ -1062,4 +1078,10 @@ def _read_participant(element: _XNode) -> Node:
     molecule = substance.child("molecule")
     if molecule is None:
         raise CmlError("CML wire violation: substance without molecule")
+    title = molecule.attr("title")
+    has_atom_array = any(child.local == "atomArray" for child in molecule.children)
+    if not has_atom_array and (title == "electron"
+                               or (title is not None and title.startswith("electron:"))):
+        charge = "+" if title.endswith(":+") else "-"
+        return Electron(coefficient=molecule.attr("count"), charge=charge)
     return _read_molecule(molecule)

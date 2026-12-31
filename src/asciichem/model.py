@@ -10,7 +10,7 @@ from typing import Optional, Union
 Node = Union["Atom", "Bond", "Group", "Molecule", "Reaction", "ReactionCascade",
              "ElectronConfiguration", "EmbeddedMath", "Text",
              "Crystal", "Spectrum", "Calculation", "ZMatrix", "Mechanism",
-             "Adduct", "Formula"]
+             "Adduct", "Electron", "HalfCell", "Cell", "Formula"]
 
 BOND_ASCII = {"single": "-", "double": "=", "triple": "#", "quadruple": "##",
               "wedge": ">-", "hash": "-<", "dative": "~>", "wavy": "~~",
@@ -252,6 +252,45 @@ class Adduct(_Display):
     each component's coefficient carries its multiplicity."""
 
     components: list = field(default_factory=list)
+@dataclass
+class Electron(_Display):
+    """The free electron (grammar v0.12.0): a first-class species in
+    half-reactions and electrode notation. `e^-` carries charge "-",
+    `e^+` charge "+"; a leading coefficient counts electrons (`2e^-`).
+    Electrons carry no atoms - they count in charge conservation only."""
+
+    coefficient: Optional[str] = None
+    charge: str = "-"
+
+    def stoichiometric_coefficient(self) -> int:
+        try:
+            own = int(self.coefficient) if self.coefficient else 0
+        except ValueError:
+            own = 0
+        return own if own > 0 else 1
+
+    def charge_value(self) -> int:
+        return 1 if self.charge == "+" else -1
+
+
+@dataclass
+class HalfCell(_Display):
+    """One half of an electrochemical cell (grammar v0.12.0): the
+    species on one side of the salt bridge, in author order, joined by
+    the phase boundary `|`."""
+
+    species: list = field(default_factory=list)
+
+
+@dataclass
+class Cell(_Display):
+    """The electrochemical cell (grammar v0.12.0): two half-cells joined
+    by the salt bridge `||` (`Zn(s) | Zn^2+(aq) || Cu^2+(aq) | Cu(s)`)."""
+
+    left: HalfCell
+    right: HalfCell
+
+
 @dataclass
 class ConditionEntry:
     role: Optional[str]
