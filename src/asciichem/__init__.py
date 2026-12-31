@@ -17,6 +17,7 @@ from .unicode_text import to_unicode
 from .display import display
 from .cif import parse_cif, write_cif
 from .jcamp import parse_jcamp
+from .mhchem import parse_mhchem, translate_mhchem
 from .spectrum_plot import render_spectrum_plot
 from .quantities import (CompositionResult, CompositionRow, MassResult,
                          OxidationAtom, OxidationElement, OxidationResult,
@@ -32,6 +33,7 @@ __all__ = ["parse_text", "from_model_json", "to_model_json", "to_wire",
            "parse_cml", "to_cml",
            "to_unicode", "display",
            "parse_cif", "write_cif", "parse_jcamp", "render_spectrum_plot",
+           "parse_mhchem", "translate_mhchem",
            "balance", "mass", "oxidation", "format_mass", "format_oxidation",
            "species_composition", "formula_composition",
            "CompositionResult", "CompositionRow", "MassResult",
