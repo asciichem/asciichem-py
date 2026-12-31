@@ -21,7 +21,7 @@ import sys
 from typing import Optional
 
 from . import __version__
-from . import citation, cml, identifiers, linter, resolver, wire
+from . import citation, cml, identifiers, linter, quantities, resolver, wire
 from .model import (AsciiChemError, Formula, Molecule, ParseError,
                     Reaction, ReactionCascade)
 from . import text as text_renderer
@@ -38,18 +38,25 @@ CONVERT_FORMATS = ("mathml|text|html|latex|svg|structural-svg|"
 # reference's Thor tree order (alphabetical; help and tree themselves
 # excluded from the listing).
 COMMANDS = [
+    ("balance", "Balance a reaction (smallest positive integer "
+                "coefficients)"),
     ("cite", "Resolve a substance and emit a dataset-type Relaton "
              "bibitem (XML)"),
     ("convert", f"Convert INPUT to FORMAT ({CONVERT_FORMATS})"),
     ("identity", "Derive InChI/InChIKey locally from the structure "
                  "(offline; requires an InChI engine)"),
     ("lint", "Run chemistry checks; exit 1 on error, 0 if clean"),
+    ("mass", "Molar mass and exact (monoisotopic, isotope-aware) mass"),
+    ("oxidation", "Assign oxidation states from standard rules and "
+                  "charge conservation"),
     ("parse-cml", "Parse CML XML and emit AsciiChem text"),
     ("resolve", "Resolve a substance from a source (network; cached)"),
     ("roundtrip", "Parse and re-emit; exit non-zero if not equal"),
     ("validate", "Offline identifier validation"),
     ("version", "Print the asciichem version"),
 ]
+
+_COMMAND_HELP = dict(COMMANDS)
 
 
 class _Fail(Exception):
@@ -109,7 +116,7 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers.required = False
 
     convert = subparsers.add_parser(
-        "convert", help=COMMANDS[1][1],
+        "convert", help=_COMMAND_HELP["convert"],
         description="Convert INPUT to FORMAT")
     convert.add_argument("-i", "--input", help="Source text (or '-' for stdin)")
     convert.add_argument("-f", "--file", help="Read source from a file")
@@ -118,8 +125,17 @@ def _build_parser() -> argparse.ArgumentParser:
     convert.add_argument("-t", "--format", default="mathml",
                          help="Output format")
 
-    identity = subparsers.add_parser("identity", help=COMMANDS[2][1],
-                                     description=COMMANDS[2][1])
+    for name in ("balance", "mass", "oxidation"):
+        quantity = subparsers.add_parser(
+            name, help=_COMMAND_HELP[name], description=_COMMAND_HELP[name])
+        quantity.add_argument("-i", "--input",
+                              help="Source text (or '-' for stdin)")
+        quantity.add_argument("-f", "--file", help="Read source from a file")
+        quantity.add_argument("--json", action="store_true",
+                              help="Emit JSON")
+
+    identity = subparsers.add_parser("identity", help=_COMMAND_HELP["identity"],
+                                     description=_COMMAND_HELP["identity"])
     identity.add_argument("-i", "--input")
     identity.add_argument("-f", "--file")
     identity.add_argument("--from", dest="from_grammar", default="asciichem",
@@ -128,35 +144,36 @@ def _build_parser() -> argparse.ArgumentParser:
                           help="Path to the inchi-1 binary (not supported: "
                                "the Python engine derives in-process)")
 
-    lint = subparsers.add_parser("lint", help=COMMANDS[3][1],
-                                 description=COMMANDS[3][1])
+    lint = subparsers.add_parser("lint", help=_COMMAND_HELP["lint"],
+                                 description=_COMMAND_HELP["lint"])
     lint.add_argument("-i", "--input", required=True,
                       help="AsciiChem source text")
     lint.add_argument("-f", "--format", default="text",
                       help="Output format: text or json")
 
     parse_cml = subparsers.add_parser(
-        "parse-cml", aliases=["parse_cml"], help=COMMANDS[4][1],
-        description=COMMANDS[4][1])
+        "parse-cml", aliases=["parse_cml"], help=_COMMAND_HELP["parse-cml"],
+        description=_COMMAND_HELP["parse-cml"])
     parse_cml.add_argument("-i", "--input", required=True,
                            help="CML XML source")
 
-    resolve = subparsers.add_parser("resolve", help=COMMANDS[5][1],
-                                    description=COMMANDS[5][1])
+    resolve = subparsers.add_parser("resolve", help=_COMMAND_HELP["resolve"],
+                                    description=_COMMAND_HELP["resolve"])
     _add_resolution_options(resolve)
     resolve.add_argument("-t", "--format", default="model-json",
                          help="Output: model-json | text | smiles")
 
-    roundtrip = subparsers.add_parser("roundtrip", help=COMMANDS[6][1],
-                                      description=COMMANDS[6][1])
+    roundtrip = subparsers.add_parser("roundtrip",
+                                      help=_COMMAND_HELP["roundtrip"],
+                                      description=_COMMAND_HELP["roundtrip"])
     roundtrip.add_argument("-i", "--input", required=True)
 
-    validate = subparsers.add_parser("validate", help=COMMANDS[7][1],
-                                     description=COMMANDS[7][1])
+    validate = subparsers.add_parser("validate", help=_COMMAND_HELP["validate"],
+                                     description=_COMMAND_HELP["validate"])
     validate.add_argument("-i", "--input", required=True)
 
-    subparsers.add_parser("version", help=COMMANDS[8][1],
-                          description=COMMANDS[8][1])
+    subparsers.add_parser("version", help=_COMMAND_HELP["version"],
+                          description=_COMMAND_HELP["version"])
 
     # Invocable but excluded from Thor's own tree listing - the same
     # posture the reference's built-in tree task has.
@@ -165,8 +182,8 @@ def _build_parser() -> argparse.ArgumentParser:
                           description="Print a tree of all available "
                                       "commands")
 
-    cite = subparsers.add_parser("cite", help=COMMANDS[0][1],
-                                 description=COMMANDS[0][1])
+    cite = subparsers.add_parser("cite", help=_COMMAND_HELP["cite"],
+                                 description=_COMMAND_HELP["cite"])
     _add_resolution_options(cite)
     return parser
 
@@ -320,6 +337,87 @@ def _render(formula: Formula, format: str) -> str:
     # An unknown or unshipped formatter is the format family (exit 2),
     # the reference's `unknown formatter` shape.
     raise FormatError(f"unknown formatter :{format}")
+
+
+# -- quantities ----------------------------------------------------------
+
+def _quantity_source(args) -> str:
+    if args.input is None and args.file is None:
+        raise ParseError("provide -i INPUT or -f FILE")
+    return _source_text(args.input, args.file)
+
+
+def _quantity_failure(exc) -> _Fail:
+    return _failure(1, "Quantities error: ", exc)
+
+
+def _cmd_balance(args, out, err) -> None:
+    try:
+        formula = quantities.balance(_quantity_source(args))
+    except (ParseError, quantities.QuantitiesError) as exc:
+        raise _quantity_failure(exc) from exc
+    if args.json:
+        reaction = next(node for node in formula.nodes
+                        if isinstance(node, Reaction))
+        payload = {
+            "balanced": text_renderer.render(formula),
+            "reactants": [_side_payload(m) for m in reaction.reactants],
+            "products": [_side_payload(m) for m in reaction.products],
+        }
+        _emit(out, json.dumps(payload, indent=2))
+    else:
+        _emit(out, text_renderer.render(formula))
+
+
+def _side_payload(molecule) -> dict:
+    text = text_renderer.render(molecule).lstrip("0123456789")
+    return {"formula": text,
+            "coefficient": molecule.stoichiometric_coefficient()}
+
+
+def _cmd_mass(args, out, err) -> None:
+    try:
+        result = quantities.mass(_quantity_source(args))
+    except (ParseError, quantities.QuantitiesError) as exc:
+        raise _quantity_failure(exc) from exc
+    if args.json:
+        payload = {
+            "formula": result.formula,
+            "molar_mass": result.molar_mass,
+            "exact_mass": result.exact_mass,
+            "composition": [
+                {"element": row.element, "count": row.count,
+                 "mass_fraction": row.mass_fraction}
+                for row in result.composition
+            ],
+        }
+        _emit(out, json.dumps(payload, indent=2))
+    else:
+        _emit(out, quantities.format_mass(result))
+
+
+def _cmd_oxidation(args, out, err) -> None:
+    try:
+        result = quantities.oxidation(_quantity_source(args))
+    except (ParseError, quantities.QuantitiesError) as exc:
+        raise _quantity_failure(exc) from exc
+    if args.json:
+        payload = {
+            "formula": result.formula,
+            "atoms": [
+                {"index": atom.index, "element": atom.element,
+                 "oxidation_state": atom.oxidation_state}
+                for atom in result.atoms
+            ],
+            "by_element": [
+                {"element": row.element,
+                 "oxidation_state": row.oxidation_state}
+                for row in result.by_element
+            ],
+        }
+        _emit(out, json.dumps(payload, indent=2))
+    else:
+        _emit(out, quantities.format_oxidation(result))
 
 
 def _cmd_parse_cml(args, out, err) -> None:
@@ -536,10 +634,13 @@ def _cmd_tree(args, out, err) -> None:
 
 
 _HANDLERS = {
+    "balance": _cmd_balance,
     "cite": _cmd_cite,
     "convert": _cmd_convert,
     "identity": _cmd_identity,
     "lint": _cmd_lint,
+    "mass": _cmd_mass,
+    "oxidation": _cmd_oxidation,
     "parse-cml": _cmd_parse_cml,
     "resolve": _cmd_resolve,
     "roundtrip": _cmd_roundtrip,

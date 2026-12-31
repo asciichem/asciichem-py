@@ -220,9 +220,11 @@ def test_tree_mirrors_the_reference_shape():
     assert code == 0
     lines = out.splitlines()
     assert lines[0] == "ascii_chem:cli"
-    assert lines[1] == ("  ├─ cite (Resolve a substance and emit a "
+    assert lines[1] == ("  ├─ balance (Balance a reaction (smallest positive "
+                        "integer coefficients))")
+    assert lines[2] == ("  ├─ cite (Resolve a substance and emit a "
                         "dataset-type Relaton bibitem (XML))")
-    assert lines[2].startswith("  ├─ convert (Convert INPUT to FORMAT ")
+    assert lines[3].startswith("  ├─ convert (Convert INPUT to FORMAT ")
     assert lines[-1] == ("  └─ version (Print the asciichem version)")
     # tree itself is not listed (Thor's posture)
     assert "  ├─ tree" not in out
