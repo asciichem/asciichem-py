@@ -34,9 +34,9 @@ from typing import cast
 
 from parsanol import ParseFailed, PargArtifact
 
-from .model import (Adduct, Atom, Bond, Calculation, CalculationProperty, Crystal,
-                    Adduct,
-                    ElectronConfiguration, EmbeddedMath, Formula, Group,
+from .model import (Adduct, Atom, Bond, Calculation, CalculationProperty,
+                    Cell, Crystal, Electron, ElectronConfiguration, EmbeddedMath,
+                    Formula, Group, HalfCell,
                     Identifier, Mechanism, MechanismFlow, MechanismStep,
                     Molecule, Name, ParseError, Reaction, ReactionCascade,
                     ReactionConditions, Spectrum, SpectrumPeak, Text, ZMatrix,
@@ -51,7 +51,7 @@ ARTIFACT_PATH = Path(__file__).parent / "parg" / "asciichem.json"
 
 # Version the vendored artifact was built from; the load fails loudly
 # on drift so the engine never runs a stale grammar.
-PARG_GRAMMAR_VERSION = "0.11.0"
+PARG_GRAMMAR_VERSION = "0.12.0"
 
 ARROW_TOKENS = {"<=>+": "donation", "<=>-": "removal", "<=>": "equilibrium", "<->": "resonance", "->": "forward", "<-": "reverse"}
 STEREO = {"alpha": "alpha", "beta": "beta", "R": "R", "S": "S", "E": "E", "Z": "Z",
@@ -387,6 +387,35 @@ def build_adduct(data: dict) -> Adduct:
     return Adduct(components=components)
 
 
+def build_electron(data: dict) -> Electron:
+    """The free electron (grammar v0.12.0): `e^-` / `e^+`, optionally
+    coefficiented (`2e^-`)."""
+    coefficient = data["coefficient"].get("value") if "coefficient" in data else None
+    charge = data.get("charge") or "-"
+    return Electron(coefficient=coefficient, charge=charge)
+
+
+def build_half_cell(data: dict) -> HalfCell:
+    lead = build_molecule(data["molecule"])
+    species = [lead]
+    for item in data.get("rest") or []:
+        species.append(build_molecule(item["molecule"]))
+    return HalfCell(species=species)
+
+
+def build_cell(data: dict) -> Cell:
+    left = data["left"]["half_cell"]
+    right = data["right"]["half_cell"]
+    return Cell(left=build_half_cell(left), right=build_half_cell(right))
+
+
+def build_term(term):
+    """A reaction term: a molecule or a free electron."""
+    if isinstance(term, dict) and "electron" in term:
+        return build_electron(term["electron"])
+    return build_molecule(term)
+
+
 def build_molecule(mol: dict) -> Molecule:
     stereo = STEREO.get(mol["stereo"]) if "stereo" in mol else None
     coefficient = mol["coefficient"].get("value") if "coefficient" in mol else None
@@ -436,8 +465,8 @@ def _reaction_from(reactants: list, products: list, arrow: dict) -> Reaction:
 
 
 def build_reaction(reaction: dict) -> Reaction:
-    reactants = [build_molecule(term) for term in as_terms(reaction.get("reactants"))]
-    products = [build_molecule(term) for term in as_terms(reaction.get("products"))]
+    reactants = [build_term(term) for term in as_terms(reaction.get("reactants"))]
+    products = [build_term(term) for term in as_terms(reaction.get("products"))]
     return _reaction_from(reactants, products, reaction.get("arrow") or {})
 
 
@@ -453,7 +482,7 @@ def build_cascade(data) -> ReactionCascade:
         segments = [segments]
     steps = [build_reaction(cast(dict, first))]
     for segment in segments:
-        products = [build_molecule(term) for term in as_terms(segment.get("products"))]
+        products = [build_term(term) for term in as_terms(segment.get("products"))]
         steps.append(_reaction_from(steps[-1].products, products,
                                     segment.get("arrow") or {}))
     return ReactionCascade(steps)
@@ -512,6 +541,10 @@ def build_node(node: dict):
         return build_group(node)
     if "adduct" in node:
         return build_adduct(node["adduct"])
+    if "electron" in node:
+        return build_electron(node["electron"])
+    if "cell" in node:
+        return build_cell(node["cell"])
     if "units" in node or "stereo" in node or "coefficient" in node or "state" in node:
         return build_molecule(node)
     if "math_source" in node:

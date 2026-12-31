@@ -37,8 +37,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from . import identifiers, inchi, periodic_table
-from .model import (Atom, AsciiChemError, Crystal, Formula, Group, Molecule,
-                    Reaction, ReactionCascade, Spectrum, ZMatrix, ZRow,
+from .model import (Atom, AsciiChemError, Crystal, Electron, Formula, Group,
+                    Molecule, Reaction, ReactionCascade, Spectrum, ZMatrix, ZRow,
                     diagnostic_label as node_label)
 
 SEVERITIES = ("error", "warning", "info")
@@ -129,6 +129,8 @@ def _enumerate(node, multiplier) -> Optional[dict[str, int]]:
         return {node.element: (sub if sub > 0 else 1) * multiplier}
     if isinstance(node, Molecule):
         return _enumerate_many(node.nodes, multiplier)
+    if isinstance(node, Electron):
+        return {}
     if isinstance(node, Group):
         raw = node.multiplicity
         mult = int(raw) if raw and raw.isdigit() else 1
@@ -261,6 +263,8 @@ def _enumerate_charge(node) -> Optional[int]:
         return None if inner is None else inner * (mult if mult > 0 else 1)
     if isinstance(node, Molecule):
         return _sum_nodes_charge(node.nodes)
+    if isinstance(node, Electron):
+        return node.charge_value()
     return 0
 
 

@@ -8,8 +8,9 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, Optional, cast
 
-from .model import (Adduct, Atom, Bond, Calculation, Crystal, ElectronConfiguration,
-                    EmbeddedMath, Formula, Group, Mechanism, Molecule, Name,
+from .model import (Adduct, Atom, Bond, Calculation, Cell, Crystal, Electron,
+                    ElectronConfiguration,
+                    EmbeddedMath, Formula, Group, HalfCell, Mechanism, Molecule, Name,
                     Node, ParseError, Reaction, ReactionCascade,
                     ReactionConditions, Spectrum, Text, ZMatrix)
 
@@ -35,6 +36,18 @@ def to_wire(node) -> dict:
         return {
             "type": "adduct",
             "components": [to_wire(c) for c in node.components],
+        }
+    if isinstance(node, Electron):
+        wire = {"type": "electron"}
+        if (coefficient := _digits_or_none(node.coefficient)) is not None:
+            wire["coefficient"] = coefficient
+        wire["charge"] = node.charge
+        return wire
+    if isinstance(node, Cell):
+        return {
+            "type": "cell",
+            "left": [to_wire(m) for m in node.left.species],
+            "right": [to_wire(m) for m in node.right.species],
         }
     if isinstance(node, Molecule):
         wire = {"type": "molecule", "nodes": [to_wire(n) for n in node.nodes]}
@@ -226,7 +239,7 @@ def to_wire(node) -> dict:
 
 _CORE_INGEST = {"formula", "atom", "molecule", "group", "bond", "reaction",
                 "reaction-cascade", "electron-configuration", "embedded-math", "text",
-                "mechanism", "crystal"}
+                "mechanism", "crystal", "electron", "cell"}
 
 
 def _number_text(value) -> str:
@@ -378,6 +391,14 @@ def _from_node(wire) -> Node:
                      bracket=wire.get("bracket", "paren"))
     if kind == "adduct":
         return Adduct(components=[_from_node(n) for n in wire.get("components", [])])
+    if kind == "electron":
+        return Electron(coefficient=wire.get("coefficient"),
+                        charge=wire.get("charge", "-"))
+    if kind == "cell":
+        return Cell(
+            left=HalfCell(species=[_from_node(m) for m in wire.get("left", [])]),
+            right=HalfCell(species=[_from_node(m) for m in wire.get("right", [])]),
+        )
     if kind == "molecule":
         molecule = Molecule([_from_node(n) for n in wire.get("nodes", [])],
                             coefficient=wire.get("coefficient"),

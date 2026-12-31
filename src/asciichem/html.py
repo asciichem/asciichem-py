@@ -20,8 +20,8 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from .model import (Adduct,Atom, Bond, Calculation, Crystal, ElectronConfiguration,
-                    EmbeddedMath, Formula, Group, Mechanism, Molecule, Node,
+from .model import (Adduct,Atom, Bond, Calculation, Cell, Crystal, Electron, ElectronConfiguration,
+                    EmbeddedMath, Formula, Group, HalfCell, Mechanism, Molecule, Node,
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
                     STEREO_LETTER,
                     PHASE_SPELLINGS)
@@ -79,6 +79,22 @@ def _molecule(m: Molecule) -> str:
 @_formats(Adduct)
 def _adduct(a: Adduct) -> str:
     return "&middot;".join(render(c) for c in a.components)
+
+
+@_formats(Electron)
+def _electron(e: Electron) -> str:
+    prefix = escape(e.coefficient) if e.coefficient else ""
+    return f"{prefix}e<sup>{escape(e.charge)}</sup>"
+
+
+@_formats(HalfCell)
+def _half_cell(h: HalfCell) -> str:
+    return " | ".join(render(s) for s in h.species)
+
+
+@_formats(Cell)
+def _cell(c: Cell) -> str:
+    return f"{render(c.left)} || {render(c.right)}"
 
 
 @_formats(Atom)

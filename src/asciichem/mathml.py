@@ -12,8 +12,8 @@ from typing import Any, Callable, cast
 
 from leptris import fromstring
 
-from .model import (Adduct,Atom, Bond, Calculation, Crystal, ElectronConfiguration,
-                    EmbeddedMath, Formula, Group, Mechanism, Molecule, Node,
+from .model import (Adduct,Atom, Bond, Calculation, Cell, Crystal, Electron, ElectronConfiguration,
+                    EmbeddedMath, Formula, Group, HalfCell, Mechanism, Molecule, Node,
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
                     STEREO_LETTER, AsciiChemError,
                     PHASE_SPELLINGS)
@@ -134,6 +134,31 @@ def _adduct(a: Adduct) -> _El:
             children.append(_mo("·"))
         children.append(render(component))
     return _el("mrow", None, children)
+
+
+@_formats(Electron)
+def _electron(electron: Electron) -> _El:
+    children = []
+    if electron.coefficient is not None:
+        children.append(_mn(electron.coefficient))
+    super_node = _charge_row(electron.charge) or _mo(electron.charge)
+    children.append(_el("msup", None, [_mi("e"), super_node]))
+    return _el("mrow", None, children)
+
+
+@_formats(HalfCell)
+def _half_cell(half_cell: HalfCell) -> _El:
+    children = []
+    for index, species in enumerate(half_cell.species):
+        if index > 0:
+            children.append(_mo("|"))
+        children.append(render(species))
+    return _el("mrow", None, children)
+
+
+@_formats(Cell)
+def _cell(cell: Cell) -> _El:
+    return _el("mrow", None, [render(cell.left), _mo("||"), render(cell.right)])
 
 
 @_formats(Atom)
