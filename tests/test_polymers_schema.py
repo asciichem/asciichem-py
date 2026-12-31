@@ -130,11 +130,13 @@ def test_vendored_example_validates_against_its_schema(name):
             f"{e.json_path} {e.message[:80]}" for e in errors[:3])
 
 
-def test_invalid_wire_values_are_rejected_by_the_polymer_schema():
+def test_authored_degree_values_are_accepted_by_the_polymer_schema():
+    # The wire schema carries the authored strings; the polymer_count
+    # linter is the layer that rejects non-integer degrees (model v0.13.1).
     if not (SCHEMAS / "polymer.yaml").is_file():
         pytest.skip("asciichem-model checkout predates polymer.yaml")
     validator = _validator_for("formula")
     for source in ("polymer[PE](n=many){CH_2-CH_2}",
                    "polymer[PE](n=2){block[PS](n=x){CH_2}}"):
         tree = json.loads(to_model_json(parse_text(source)))
-        assert list(validator.iter_errors(tree)), source
+        assert not list(validator.iter_errors(tree)), source
