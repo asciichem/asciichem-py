@@ -14,6 +14,7 @@ from leptris import fromstring
 
 from .model import (Adduct,Atom, Bond, Calculation, Cell, Crystal, Electron, ElectronConfiguration,
                     EmbeddedMath, Formula, Group, HalfCell, Mechanism, Molecule, Node,
+                    NucleicAcid, Peptide, Polymer, PolymerBlock,
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
                     STEREO_LETTER, AsciiChemError,
                     PHASE_SPELLINGS)
@@ -451,6 +452,86 @@ def _zmatrix(zm: ZMatrix) -> _El:
             rows.append(cells)
         children.append(_simple_table(rows))
     return _el("mrow", None, children)
+
+
+# -- Polymers and biologics (asciichem-ruby#353) ---------------------
+#
+# Polymer repeat units typeset in bracket notation with the degree of
+# polymerization as a subscript (`[ ... ]_n`); block copolymers join
+# their blocks with the adduct `·` connective. Peptides and nucleic
+# acids typeset as a sequence row in chemical order (N->C / 5'->3',
+# so a `C->N`/`3->5` spelling is reversed) with terminal caps as end
+# tokens.
+
+@_formats(Polymer)
+def _polymer(polymer: Polymer) -> _El:
+    mrow = _el("mrow")
+    mrow.children.append(_mi("polymer"))
+    if polymer.name is not None:
+        mrow.children.append(_named_bracket(polymer.name))
+    fallback = (polymer.params or {}).get("n")
+    for index, block in enumerate(polymer.blocks):
+        if index > 0:
+            mrow.children.append(_mo("·"))
+        mrow.children.append(_polymer_block_element(block, fallback))
+    return mrow
+
+
+@_formats(PolymerBlock)
+def _polymer_block(block: PolymerBlock) -> _El:
+    return _polymer_block_element(block, None)
+
+
+def _polymer_block_element(block: PolymerBlock, fallback_subscript) -> _El:
+    """The repeat-unit bracket `[ ... ]` with the subscript (the block
+    count, else the polymer's n); `unknown` typesets as an identifier,
+    digits as a number."""
+    bracket = _el("mrow")
+    bracket.children.append(_mo("["))
+    for node in block.nodes:
+        bracket.children.append(render(node))
+    bracket.children.append(_mo("]"))
+    subscript = block.count if block.count is not None else fallback_subscript
+    if subscript is None:
+        return bracket
+    msub = _el("msub")
+    msub.children.append(bracket)
+    msub.children.append(_subscript_element(subscript))
+    return msub
+
+
+def _subscript_element(value) -> _El:
+    text = str(value)
+    return _mn(text) if re.fullmatch(r"\d+", text) else _mi(text)
+
+
+@_formats(Peptide)
+def _peptide(peptide: Peptide) -> _El:
+    return _sequence_construct("peptide", peptide.name, peptide.sequence_tokens())
+
+
+@_formats(NucleicAcid)
+def _nucleic_acid(node: NucleicAcid) -> _El:
+    return _sequence_construct("nucleic", node.name, node.sequence_tokens())
+
+
+def _sequence_construct(keyword: str, name, tokens) -> _El:
+    """`<mrow><mi>kind</mi>[name]<mrow>token-token-...</mrow></mrow>`."""
+    mrow = _el("mrow")
+    mrow.children.append(_mi(keyword))
+    if name is not None:
+        mrow.children.append(_named_bracket(name))
+    mrow.children.append(_sequence_row(tokens))
+    return mrow
+
+
+def _sequence_row(tokens) -> _El:
+    mrow = _el("mrow")
+    for index, token in enumerate(tokens):
+        if index > 0:
+            mrow.children.append(_mo("-"))
+        mrow.children.append(_mtext(token))
+    return mrow
 
 
 @_formats(Mechanism)

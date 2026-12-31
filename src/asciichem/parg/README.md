@@ -6,11 +6,11 @@ vendored from the contract repository
 artifact `asciichem-rs` embeds (`artifacts/asciichem.json`) and the Ruby
 reference vendors (`lib/asciichem/engine/parg/asciichem.json`).
 
-- Grammar version pinned by `engine.py`: **0.13.0** (`PARG_GRAMMAR_VERSION`)
+- Grammar version pinned by `engine.py`: **0.14.0** (`PARG_GRAMMAR_VERSION`)
 - Envelope checksum (verified by `parsanol` on every load, over the
-  canonicalized envelope): `sha256:b6d1ec05df4070afbfd112abc555f6872def1854aa51f3a7859cbfee0bf46d04`
+  canonicalized envelope): `sha256:4f5f5a8faa09e1b0cb4956abd8ef0ba62f2cdebc54a5bab9fc03be102d9db0f1`
 - File sha256 at vendoring time:
-  `5ba6fa3923aa17c57c4f343253c05f35c2de23a49d7cbe91db5ae0e2ce7df20a`
+  `2b09cd72c876794db76bb6587e97a4c1e7b78acfd25c0f4216dbd18032d18ed9`
 
 PARG artifacts are checksummed; `parsanol` refuses a mismatched envelope,
 so a stale copy fails loudly rather than parsing a different language.

@@ -38,10 +38,12 @@ from .model import (Adduct, Atom, Bond, Calculation, CalculationProperty,
                     Cell, Crystal, Electron, ElectronConfiguration, EmbeddedMath,
                     Formula, Group, HalfCell,
                     Identifier, Mechanism, MechanismFlow, MechanismStep,
-                    Molecule, Name, ParseError, Reaction, ReactionCascade,
+                    Molecule, Name, NucleicAcid, NucleicBase, ParseError,
+                    Peptide, PeptideResidue, Polymer, PolymerBlock,
+                    Reaction, ReactionCascade,
                     ReactionConditions, Spectrum, SpectrumPeak, Text, ZMatrix,
                     ZRow,
-                    PHASES)
+                    PHASES, ruby_inspect)
 from .limits import check as check_limits
 
 # The artifact entry holding the whole AsciiChem grammar.
@@ -51,7 +53,7 @@ ARTIFACT_PATH = Path(__file__).parent / "parg" / "asciichem.json"
 
 # Version the vendored artifact was built from; the load fails loudly
 # on drift so the engine never runs a stale grammar.
-PARG_GRAMMAR_VERSION = "0.13.0"
+PARG_GRAMMAR_VERSION = "0.14.0"
 
 ARROW_TOKENS = {"<=>+": "donation", "<=>-": "removal", "<=>": "equilibrium", "<->": "resonance", "->": "forward", "<-": "reverse"}
 STEREO = {"alpha": "alpha", "beta": "beta", "R": "R", "S": "S", "E": "E", "Z": "Z",
@@ -538,6 +540,27 @@ def build_node(node: dict):
         data = node["mechanism_node"]
         return build_mechanism(data.get("mechanism_body") if isinstance(data, dict)
                                else None)  # bare "mechanism"
+    if "polymer_node" in node:
+        data = node["polymer_node"]
+        if isinstance(data, dict):
+            return build_polymer(data.get("polymer_name"),
+                                 data.get("polymer_params"),
+                                 data.get("polymer_body"))
+        return build_polymer(None, None, None)  # bare "polymer"
+    if "peptide_node" in node:
+        data = node["peptide_node"]
+        if isinstance(data, dict):
+            return build_peptide(data.get("peptide_name"),
+                                 data.get("peptide_params"),
+                                 data.get("peptide_body"))
+        return build_peptide(None, None, None)  # bare "peptide"
+    if "nucleic_node" in node:
+        data = node["nucleic_node"]
+        if isinstance(data, dict):
+            return build_nucleic(data.get("nucleic_name"),
+                                 data.get("nucleic_params"),
+                                 data.get("nucleic_body"))
+        return build_nucleic(None, None, None)  # bare "nucleic"
     if "open_bracket" in node:
         return build_group(node)
     if "adduct" in node:
@@ -761,6 +784,292 @@ def build_mechanism(body) -> Mechanism:
                                                        value.strip())
                 steps.append(MechanismStep(key.strip(), reaction, flows))
     return Mechanism(steps, spectators)
+
+
+# -- polymers and biologics (grammar v0.14.0) ---------------------------
+#
+# The artifact captures polymer/peptide/nucleic bodies as raw strings;
+# these builders parse the captured strings into typed model nodes
+# (the reference's PolymerBuilder/PeptideBuilder/NucleicBuilder).
+
+def strip_value(value):
+    """Normalises parslet's zero-match capture (an empty list) and a
+    missing capture to None so the builders treat both as absent."""
+    if value is None:
+        return None
+    if isinstance(value, list) and not value:
+        return None
+    s = str(value).strip()
+    return s or None
+
+
+def parse_named_params(raw, kind: str, allowed) -> dict:
+    """`key=value` params over a fixed key set (polymers and biologics,
+    grammar v0.14.0): trimmed, authored order kept, every value
+    required. An unknown key is a ParseError - never silently dropped."""
+    params: dict[str, str] = {}
+    if raw is None:
+        return params
+    for pair in raw.split(","):
+        text = pair.strip()
+        if not text:
+            continue
+        key, sep, value = text.partition("=")
+        key = key.strip()
+        if not key or not sep:
+            raise ParseError(
+                f"{kind} parameter {ruby_inspect(text)} must be written as key=value")
+        if key not in allowed:
+            raise ParseError(
+                f"{kind} parameter {ruby_inspect(key)} is not supported "
+                f"(allowed: {', '.join(allowed)})")
+        value = value.strip()
+        if not value:
+            raise ParseError(
+                f"{kind} parameter {ruby_inspect(key)} has an empty value")
+        params[key] = value
+    return params
+
+
+# -- polymer -------------------------------------------------------------
+
+POLYMER_PARAMS = ("n", "head", "tail", "dispersity", "tacticity", "type", "ratio")
+POLYMER_BLOCK_PATTERN = re.compile(
+    r"\Ablock(?:\[([^\]]*)\])?(?:\(([^)]*)\))?\{(.*)\}\Z", re.S)
+POLYMER_BLOCK_SEPARATOR = " . "
+
+
+def build_polymer(name_str, params_str, body_str) -> Polymer:
+    """Builds a Polymer from grammar captures (grammar v0.14.0).
+    Params are `key=value` pairs over the authorable parameter set;
+    the body is either one repeat-unit fragment (parsed as AsciiChem)
+    or a `block[Name](n=Count){...}` list joined by the ` . ` adduct
+    connective at brace depth 0."""
+    name = strip_value(name_str)
+    params = parse_named_params(strip_value(params_str), "polymer", POLYMER_PARAMS)
+    blocks = parse_polymer_blocks(strip_value(body_str))
+    return Polymer(name=name, params=params, blocks=blocks)
+
+
+def parse_polymer_blocks(str_):
+    if str_ is None:
+        raise ParseError(
+            "polymer body is required: give a repeat unit or block[...] list")
+    body = str_.strip()
+    if body.startswith("block"):
+        return [parse_polymer_block(part) for part in split_polymer_blocks(body)]
+    return [PolymerBlock(name=None, count=None, nodes=repeat_unit_nodes(body))]
+
+
+def repeat_unit_nodes(body):
+    if not body:
+        raise ParseError("polymer repeat unit is empty")
+    return parse_text(body).nodes
+
+
+def split_polymer_blocks(body):
+    """Splits the block list on the ` . ` connective only at brace
+    depth 0, so a repeat unit's own braces never split a block."""
+    parts: list[str] = []
+    depth = 0
+    start = 0
+    index = 0
+    while index < len(body):
+        char = body[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+        elif depth == 0 and body[index:index + len(POLYMER_BLOCK_SEPARATOR)] == POLYMER_BLOCK_SEPARATOR:
+            parts.append(body[start:index].strip())
+            index += len(POLYMER_BLOCK_SEPARATOR)
+            start = index
+            continue
+        index += 1
+    parts.append(body[start:].strip())
+    if any(not part for part in parts):
+        raise ParseError("polymer block list has an empty block")
+    return parts
+
+
+def parse_polymer_block(part: str) -> PolymerBlock:
+    match = POLYMER_BLOCK_PATTERN.match(part)
+    if not match:
+        raise ParseError(
+            f"malformed polymer block {ruby_inspect(part)} "
+            "(expected block[NAME](n=COUNT){REPEAT UNIT})")
+    return PolymerBlock(
+        name=strip_value(match.group(1)),
+        count=parse_block_count(match.group(2)),
+        nodes=repeat_unit_nodes(match.group(3).strip()),
+    )
+
+
+def parse_block_count(str_):
+    """Block params: only `n=<count>` is supported (the linter
+    validates the count value); any other key is rejected."""
+    str_ = strip_value(str_)
+    if str_ is None:
+        return None
+    count = None
+    for key, value in parse_params(str_).items():
+        if key != "n":
+            raise ParseError(
+                f"polymer block parameter {ruby_inspect(key)} is not supported (allowed: n)")
+        if value is None or value == "":
+            raise ParseError('polymer block parameter "n" has no value')
+        count = value
+    return count
+
+
+# -- peptide -------------------------------------------------------------
+
+PEPTIDE_PARAMS = ("direction", "N", "C")
+
+
+def build_peptide(name_str, params_str, body_str) -> Peptide:
+    """Builds a Peptide from grammar captures (grammar v0.14.0).
+    Parameters: direction (N->C default, or C->N), N and C terminal
+    caps. The body is a `-`-separated residue sequence; prefix
+    modifiers (`D-Ala`, `Ac-Ala`) and suffix modifiers (`Ala-NH2`)
+    become each residue's `modification`."""
+    name = strip_value(name_str)
+    params = parse_named_params(strip_value(params_str), "peptide", PEPTIDE_PARAMS)
+    direction = params.get("direction") or Peptide.DEFAULT_DIRECTION
+    if direction not in Peptide.DIRECTIONS:
+        raise ParseError(
+            f"peptide direction {ruby_inspect(direction)} is not supported "
+            f"(allowed: {', '.join(Peptide.DIRECTIONS)})")
+    return Peptide(
+        name=name,
+        direction=direction,
+        n_cap=params.get("N"),
+        c_cap=params.get("C"),
+        residues=parse_residues(strip_value(body_str)),
+    )
+
+
+def parse_residues(str_):
+    if str_ is None:
+        raise ParseError("peptide body is required: give a residue sequence")
+    residues: list[PeptideResidue] = []
+    pending_prefix = None
+    for index, raw in enumerate(str_.split("-")):
+        token = raw.strip()
+        if not token:
+            raise ParseError(
+                f"peptide sequence has an empty residue token (position {index + 1})")
+        pending_prefix = consume_residue_token(token, residues, pending_prefix)
+    if pending_prefix:
+        raise ParseError(
+            f"peptide residue modifier {ruby_inspect(pending_prefix)} has no residue")
+    if not residues:
+        raise ParseError("peptide sequence is empty")
+    return residues
+
+
+def consume_residue_token(token, residues, pending_prefix):
+    if token in Peptide.RESIDUE_CODES:
+        residues.append(PeptideResidue(code=token, modification=pending_prefix))
+        return None
+    if token in Peptide.PREFIX_MODIFIERS:
+        if pending_prefix:
+            raise ParseError(
+                f"peptide residue modifier {ruby_inspect(pending_prefix)} "
+                f"has no residue before {ruby_inspect(token)}")
+        return token
+    if token in Peptide.SUFFIX_MODIFIERS:
+        attach_suffix_modifier(residues, token)
+        return pending_prefix
+    modifiers = list(Peptide.PREFIX_MODIFIERS) + list(Peptide.SUFFIX_MODIFIERS)
+    raise ParseError(
+        f"unknown peptide residue {ruby_inspect(token)} "
+        "(expected a three-letter IUPAC code such as Ala, Gly, Ser, "
+        f"or a modifier {', '.join(modifiers)})")
+
+
+def attach_suffix_modifier(residues, token) -> None:
+    previous = residues[-1] if residues else None
+    if previous is None:
+        raise ParseError(
+            f"peptide suffix modifier {ruby_inspect(token)} has no preceding residue")
+    if previous.modification:
+        raise ParseError(
+            f"peptide residue {previous.code} already carries modification "
+            f"{ruby_inspect(previous.modification)}; cannot also attach suffix "
+            f"{ruby_inspect(token)}")
+    previous.modification = token
+
+
+# -- nucleic acid --------------------------------------------------------
+
+NUCLEIC_PARAMS = ("direction", "N", "C")
+NUCLEIC_BASE_PATTERN = re.compile(r"\A([ACGTU])(?:\(([^()]+)\))?\Z")
+
+
+def build_nucleic(name_str, params_str, body_str) -> NucleicAcid:
+    """Builds a NucleicAcid from grammar captures (grammar v0.14.0).
+    Parameters: direction (5->3 default, or 3->5), N and C terminal
+    caps. The body is a `-`-separated base sequence; `C(m6A)` carries
+    a modified-nucleoside modifier. The alphabet kind (DNA or RNA)
+    comes from the name when it declares one, else from the bases."""
+    name = strip_value(name_str)
+    params = parse_named_params(strip_value(params_str), "nucleic", NUCLEIC_PARAMS)
+    direction = params.get("direction") or NucleicAcid.DEFAULT_DIRECTION
+    if direction not in NucleicAcid.DIRECTIONS:
+        raise ParseError(
+            f"nucleic direction {ruby_inspect(direction)} is not supported "
+            f"(allowed: {', '.join(NucleicAcid.DIRECTIONS)})")
+    bases = parse_bases(strip_value(body_str))
+    kind = NucleicAcid.infer_kind(name, [base.code for base in bases])
+    validate_bases(bases, kind, name)
+    return NucleicAcid(
+        name=name,
+        kind=kind,
+        direction=direction,
+        n_cap=params.get("N"),
+        c_cap=params.get("C"),
+        bases=bases,
+    )
+
+
+def parse_bases(str_):
+    if str_ is None:
+        raise ParseError("nucleic body is required: give a base sequence")
+    bases = [parse_base(raw.strip(), index)
+             for index, raw in enumerate(str_.split("-"))]
+    if not bases:
+        raise ParseError("nucleic acid sequence is empty")
+    return bases
+
+
+def parse_base(token: str, index: int) -> NucleicBase:
+    if not token:
+        raise ParseError(
+            f"nucleic acid sequence has an empty base token (position {index + 1})")
+    match = NUCLEIC_BASE_PATTERN.match(token)
+    if not match:
+        raise ParseError(
+            f"invalid nucleic acid base token {ruby_inspect(token)} "
+            "(expected A, C, G, T or U, optionally with a modification such as C(m6A))")
+    modification = match.group(2).strip() if match.group(2) is not None else None
+    if modification == "":
+        modification = None
+    return NucleicBase(code=match.group(1), modification=modification)
+
+
+def validate_bases(bases, kind: str, name) -> None:
+    for base in bases:
+        if NucleicAcid.base_allowed(kind, base.code):
+            continue
+        allowed = ", ".join(NucleicAcid.BASES[kind])
+        label = f"nucleic[{name}]" if name else "nucleic"
+        if base.code == NucleicAcid.OTHER_BASE[kind]:
+            raise ParseError(
+                f"{label} does not accept base {base.code} "
+                f"(mixed alphabets: {kind} accepts {allowed})")
+        raise ParseError(
+            f"{label} has invalid base {ruby_inspect(base.code)} (allowed: {allowed})")
 
 
 # -- entry ---------------------------------------------------------------

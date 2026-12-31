@@ -296,6 +296,18 @@ def test_identity_needs_exactly_one_molecule():
         set_engine(previous)
 
 
+def test_identity_rejects_not_inchi_able_nodes_by_name():
+    for source, kind in [
+        ("polymer[PE](n=10){CH_2-CH_2}", "polymer"),
+        ("peptide(direction=N->C){Ala-Gly}", "peptide"),
+        ("nucleic[DNA](direction=5->3){A-G-C-T}", "nucleic-acid"),
+    ]:
+        code, _, err = invoke("identity", "-i", source)
+        assert code == 5, source
+        assert f"Identity error: not InChI-able: {kind}" in err
+        assert "exactly one molecule" not in err
+
+
 def test_identity_derives_and_prints_the_inchi():
     pytest.importorskip("rdkit")
     from asciichem.inchi import RdkitEngine, get_engine, set_engine

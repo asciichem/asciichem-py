@@ -16,7 +16,8 @@ from __future__ import annotations
 
 from typing import Optional
 
-from .model import AsciiChemError, Molecule
+from .model import (AsciiChemError, Molecule, NucleicAcid, Peptide,
+                    Polymer)
 
 INSTALL_GUIDE = ("install an InChI engine extra — pip install "
                  "'asciichem[inchi]' (RDKit) or 'asciichem[rinchi]' "
@@ -27,6 +28,32 @@ INSTALL_GUIDE = ("install an InChI engine extra — pip install "
 
 class EngineMissingError(AsciiChemError):
     pass
+
+
+# Node kinds with no InChI form (asciichem-ruby#353): a polymer
+# (unspecified degree of polymerization, block copolymers) has no
+# InChI layer; peptides and nucleic acids derive identity from the
+# sequence digest, not a forged InChI. Rejection is by explicit
+# error, never a silent nil or a fabricated string.
+NOT_INCHI_ABLE = {
+    Polymer: "polymer",
+    Peptide: "peptide",
+    NucleicAcid: "nucleic-acid",
+}
+
+
+def not_inchi_able_kind(node):
+    """The documented kind name when the node has no InChI form
+    ("polymer", "peptide", "nucleic-acid"), else None."""
+    return NOT_INCHI_ABLE.get(type(node))
+
+
+def reject_not_inchi_able(node) -> None:
+    """Raises the `not InChI-able: <kind>` error for nodes that have
+    no InChI form; a no-op for InChI-able nodes."""
+    kind = not_inchi_able_kind(node)
+    if kind:
+        raise AsciiChemError(f"not InChI-able: {kind}")
 
 
 class Identity:
@@ -55,6 +82,7 @@ def get_engine():
 
 
 def identity_for(molecule: Molecule, engine=None) -> Identity:
+    reject_not_inchi_able(molecule)
     chosen = engine if engine is not None else _engine
     if chosen is None:
         raise EngineMissingError(f"no InChI engine configured - {INSTALL_GUIDE}")
@@ -78,6 +106,7 @@ class RdkitEngine:
     Pipe: molecule -> molfile -> rdkit -> standard InChI/InChIKey."""
 
     def identity(self, molecule: Molecule) -> Identity:
+        reject_not_inchi_able(molecule)
         from .molfile import write_molfile
 
         return self.identity_of_molfile(write_molfile(molecule))
@@ -120,6 +149,7 @@ class ChemomerEngine:
     Pipe: molecule -> molfile -> chemomer -> standard InChI/InChIKey."""
 
     def identity(self, molecule: Molecule) -> Identity:
+        reject_not_inchi_able(molecule)
         from .molfile import write_molfile
 
         return self.identity_of_molfile(write_molfile(molecule))

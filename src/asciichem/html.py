@@ -22,6 +22,7 @@ from typing import Any, Callable
 
 from .model import (Adduct,Atom, Bond, Calculation, Cell, Crystal, Electron, ElectronConfiguration,
                     EmbeddedMath, Formula, Group, HalfCell, Mechanism, Molecule, Node,
+                    NucleicAcid, Peptide, Polymer, PolymerBlock,
                     Reaction, ReactionCascade, Spectrum, Text, ZMatrix,
                     STEREO_LETTER,
                     PHASE_SPELLINGS)
@@ -281,6 +282,58 @@ def _mechanism(mech: Mechanism) -> str:
     for spectator in mech.spectators:
         parts.append(f"<dt>spectator</dt><dd>{escape(spectator)}</dd>")
     parts.append("</dl></span>")
+    return "".join(parts)
+
+
+# -- Polymers and biologics (asciichem-ruby#353) --------------------------
+#
+# Polymer repeat units render as `[ ... ]<sub>n</sub>` joined by the
+# adduct connective; peptides and nucleic acids render as a sequence
+# row in chemical order with terminal caps.
+
+@_formats(Polymer)
+def _polymer(polymer: Polymer) -> str:
+    parts = ['<span class="asciichem-polymer">']
+    if polymer.name is not None:
+        parts.append(f'<span class="asciichem-name">[{escape(polymer.name)}]</span>')
+    fallback = (polymer.params or {}).get("n")
+    units = [f"[{_render_block_body(block)}]{_block_subscript(block, fallback)}"
+             for block in polymer.blocks]
+    parts.append("&middot;".join(units))
+    parts.append("</span>")
+    return "".join(parts)
+
+
+@_formats(PolymerBlock)
+def _polymer_block(block: PolymerBlock) -> str:
+    return f"[{_render_block_body(block)}]{_block_subscript(block, None)}"
+
+
+@_formats(Peptide)
+def _peptide(peptide: Peptide) -> str:
+    return _sequence_span("asciichem-peptide", peptide.name, peptide.sequence_tokens())
+
+
+@_formats(NucleicAcid)
+def _nucleic_acid(node: NucleicAcid) -> str:
+    return _sequence_span("asciichem-nucleic-acid", node.name, node.sequence_tokens())
+
+
+def _render_block_body(block: PolymerBlock) -> str:
+    return "".join(render(node) for node in block.nodes)
+
+
+def _block_subscript(block: PolymerBlock, fallback) -> str:
+    subscript = block.count if block.count is not None else fallback
+    return f"<sub>{escape(subscript)}</sub>" if subscript is not None else ""
+
+
+def _sequence_span(css_class: str, name, tokens) -> str:
+    parts = [f'<span class="{css_class}">']
+    if name is not None:
+        parts.append(f'<span class="asciichem-name">[{escape(name)}]</span>')
+    parts.append(escape("-".join(tokens)))
+    parts.append("</span>")
     return "".join(parts)
 
 
