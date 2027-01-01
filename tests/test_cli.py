@@ -5,6 +5,8 @@ errors at 1, and `tree`'s reference shape. `run` is the seam: every
 case dispatches in-process over captured streams."""
 import io
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -464,3 +466,18 @@ def test_resolve_and_cite_support_the_new_sources(monkeypatch, tmp_path):
     assert code == 0
     assert out.startswith("@misc{BSYNRYMUTXBXSQ-UHFFFAOYSA-N,\n")
     assert "ChEBI, European Bioinformatics Institute (EMBL-EBI)" in out
+
+
+def test_python_m_asciichem_runs_the_cli():
+    result = subprocess.run(
+        [sys.executable, "-m", "asciichem", "convert",
+         "-i", "H_2O", "-t", "text"],
+        capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "H_2O\n"
+
+    bad = subprocess.run(
+        [sys.executable, "-m", "asciichem", "convert", "-i", "(", "-t", "text"],
+        capture_output=True, text=True, check=False)
+    assert bad.returncode == 1
+    assert bad.stderr.startswith("Parse error: ")

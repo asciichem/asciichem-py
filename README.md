@@ -61,6 +61,7 @@ identifiers.valid("cas", "50-78-2")           # offline CAS checksum validation
 The `asciichem identity -i ...` CLI picks an installed engine up
 automatically (RDKit first, else chemomer); in library code register
 one with `set_engine(RdkitEngine())` or `set_engine(ChemomerEngine())`.
+The CLI is also available as a module: `python -m asciichem convert ...`.
 
 Sources self-register (PubChem, OPSIN, CAS Common Chemistry — CC BY-NC
 4.0, default-on per the maintainer decision of 2026-11-11 — Wikidata —
