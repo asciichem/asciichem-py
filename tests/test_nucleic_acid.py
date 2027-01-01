@@ -356,7 +356,18 @@ def test_does_not_crash_other_checks_on_a_nucleic_acid_node():
 
 # -- identity posture ----------------------------------------------------------
 
-def test_rejects_inchi_derivation_for_a_nucleic_acid_by_name():
+def test_returns_a_sequence_level_identity_with_the_canonical_helm():
+    node = nucleic("nucleic[DNA](direction=5->3){A-G-C-T}")
+    identity = identity_for(node)
+    assert identity.sequence_sha256 == \
+        "8a92727d75b48ddb09eafc7a7e8e0834f7c175367c80a5cf9ac5a95d7ef43c08"
+    assert identity.helm == "DNA1{d(A)P.d(G)P.d(C)P.d(T)P}$$$$V2.0"
+    assert identity.inchi is None
+
+
+def test_engine_identity_still_rejects_a_biologic_node_by_name():
+    from asciichem.inchi import RdkitEngine
+
     node = nucleic("nucleic[DNA](direction=5->3){A-G-C-T}")
     with pytest.raises(AsciiChemError, match="not InChI-able: nucleic-acid"):
-        identity_for(node)
+        RdkitEngine().identity(node)

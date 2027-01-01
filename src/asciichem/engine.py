@@ -952,14 +952,19 @@ def build_peptide(name_str, params_str, body_str) -> Peptide:
 def parse_residues(str_):
     if str_ is None:
         raise ParseError("peptide body is required: give a residue sequence")
-    residues: list[PeptideResidue] = []
-    pending_prefix = None
+    tokens = []
     for index, raw in enumerate(str_.split("-")):
         token = raw.strip()
         if not token:
             raise ParseError(
                 f"peptide sequence has an empty residue token (position {index + 1})")
-        pending_prefix = consume_residue_token(token, residues, pending_prefix)
+        tokens.append(token)
+    residues: list[PeptideResidue] = []
+    pending_prefix = None
+    for index, token in enumerate(tokens):
+        next_token = tokens[index + 1] if index + 1 < len(tokens) else None
+        pending_prefix = consume_residue_token(
+            token, next_token, residues, pending_prefix)
     if pending_prefix:
         raise ParseError(
             f"peptide residue modifier {ruby_inspect(pending_prefix)} has no residue")
@@ -968,23 +973,68 @@ def parse_residues(str_):
     return residues
 
 
-def consume_residue_token(token, residues, pending_prefix):
+# A one-letter residue token maps to its canonical three-letter code.
+# `D` and `L` double as prefix modifiers, so they are resolved in
+# consume_residue_token before reaching this lookup.
+def residue_code(token):
     if token in Peptide.RESIDUE_CODES:
-        residues.append(PeptideResidue(code=token, modification=pending_prefix))
-        return None
-    if token in Peptide.PREFIX_MODIFIERS:
-        if pending_prefix:
+        return token
+    return Peptide.ONE_LETTER_CODES.get(token)
+
+
+def residue_token(token) -> bool:
+    return token is not None and residue_code(token) is not None
+
+
+def prefix_modifier_token(token, next_token) -> bool:
+    """One-letter `D` and `L` are both amino-acid codes (Asp, Leu) and
+    prefix modifiers. A modifier reading wins only when the next token
+    is a three-letter residue token (`D-Ala`) or another prefix
+    modifier (`D-Ac-Ala`), preserving the existing modifier syntax;
+    before a one-letter residue token (or at the end) the token is the
+    one-letter residue, so one-letter sequences may use D and L freely
+    (`D-A-G` is Asp-Ala-Gly)."""
+    if token not in Peptide.PREFIX_MODIFIERS:
+        return False
+    if token not in Peptide.ONE_LETTER_CODES:
+        return True
+    return (next_token in Peptide.RESIDUE_CODES
+            or next_token in Peptide.PREFIX_MODIFIERS)
+
+
+def consume_residue_token(token, next_token, residues, pending_prefix):
+    if pending_prefix:
+        code = residue_code(token)
+        if code:
+            residues.append(PeptideResidue(code=code,
+                                           modification=pending_prefix))
+            return None
+        if token in Peptide.PREFIX_MODIFIERS:
             raise ParseError(
                 f"peptide residue modifier {ruby_inspect(pending_prefix)} "
                 f"has no residue before {ruby_inspect(token)}")
+        if token in Peptide.SUFFIX_MODIFIERS:
+            attach_suffix_modifier(residues, token)
+            return pending_prefix
+        raise_unknown_residue(token)
+    if prefix_modifier_token(token, next_token):
         return token
+    code = residue_code(token)
+    if code:
+        residues.append(PeptideResidue(code=code, modification=None))
+        return None
     if token in Peptide.SUFFIX_MODIFIERS:
         attach_suffix_modifier(residues, token)
-        return pending_prefix
+        return None
+    raise_unknown_residue(token)
+
+
+def raise_unknown_residue(token):
     modifiers = list(Peptide.PREFIX_MODIFIERS) + list(Peptide.SUFFIX_MODIFIERS)
     raise ParseError(
         f"unknown peptide residue {ruby_inspect(token)} "
         "(expected a three-letter IUPAC code such as Ala, Gly, Ser, "
+        "a one-letter code such as A, G, S, "
         f"or a modifier {', '.join(modifiers)})")
 
 

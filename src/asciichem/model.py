@@ -596,6 +596,16 @@ class Peptide(_Display):
         "Leu", "Lys", "Met", "Phe", "Pro", "Ser", "Thr", "Trp", "Tyr", "Val",
         "Sec", "Pyl",
     )
+    # One-letter residue shorthand accepted by the parser (mapped to
+    # the three-letter canonical code): the 20 standard amino acids
+    # plus selenocysteine (U) and pyrrolysine (O).
+    ONE_LETTER_CODES = {
+        "A": "Ala", "R": "Arg", "N": "Asn", "D": "Asp", "C": "Cys",
+        "Q": "Gln", "E": "Glu", "G": "Gly", "H": "His", "I": "Ile",
+        "L": "Leu", "K": "Lys", "M": "Met", "F": "Phe", "P": "Pro",
+        "S": "Ser", "T": "Thr", "W": "Trp", "Y": "Tyr", "V": "Val",
+        "U": "Sec", "O": "Pyl",
+    }
     # Modifiers written after the residue (`Ala-NH2`); every other
     # modifier is a prefix (`D-Ala`, `Ac-Ala`, `Boc-Ala`, `Fmoc-Ala`).
     SUFFIX_MODIFIERS = ("NH2", "OH")

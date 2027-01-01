@@ -296,16 +296,79 @@ def test_identity_needs_exactly_one_molecule():
         set_engine(previous)
 
 
-def test_identity_rejects_not_inchi_able_nodes_by_name():
-    for source, kind in [
-        ("polymer[PE](n=10){CH_2-CH_2}", "polymer"),
-        ("peptide(direction=N->C){Ala-Gly}", "peptide"),
-        ("nucleic[DNA](direction=5->3){A-G-C-T}", "nucleic-acid"),
-    ]:
-        code, _, err = invoke("identity", "-i", source)
-        assert code == 5, source
-        assert f"Identity error: not InChI-able: {kind}" in err
-        assert "exactly one molecule" not in err
+def test_identity_prints_a_sequence_identity_for_biologics():
+    code, out, _ = invoke("identity", "-i", "peptide(direction=N->C){Ala-Gly}")
+    assert code == 0
+    assert out == (
+        "sequence-sha256: 52fd2646260d209599bc94ac74603595599a3ce08b3a925f7a3efc190a3ea7ed\n"
+        "helm: PEPTIDE1{A.G}$$$$V2.0\n"
+    )
+
+    code, out, _ = invoke("identity", "-i", "nucleic[DNA](direction=5->3){A-G-C-T}")
+    assert code == 0
+    assert out == (
+        "sequence-sha256: 8a92727d75b48ddb09eafc7a7e8e0834f7c175367c80a5cf9ac5a95d7ef43c08\n"
+        "helm: DNA1{d(A)P.d(G)P.d(C)P.d(T)P}$$$$V2.0\n"
+    )
+
+    code, out, _ = invoke("identity", "-i", "polymer[PE](n=10){CH_2-CH_2}")
+    assert code == 0
+    assert out == (
+        "sequence-sha256: 61d136f2323796a6ce9e88803f48b2a42ad792f8e429feac91a7027300f885c6\n"
+    )
+    assert "exactly one molecule" not in out
+
+
+def test_identity_expand_rejects_an_unexpandable_biologic_with_exit_5():
+    code, _, err = invoke("identity", "-i", "polymer[PE](n=unknown){CH_2-CH_2}",
+                          "--expand")
+    assert code == 5
+    assert err.startswith("Identity error: ")
+    assert "cannot expand polymer" in err
+
+
+def test_identity_expand_derives_inchi_and_inchikey_with_an_engine():
+    if not _engine_extra_installed():
+        pytest.skip("no InChI engine extra installed")
+    from asciichem import inchi
+    previous = inchi.get_engine()
+    inchi.set_engine(None)
+    try:
+        code, out, err = invoke("identity", "-i",
+                                "peptide(direction=N->C){Ala-Gly}",
+                                "--expand")
+        assert code == 0, err
+        assert "sequence-sha256: " in out
+        assert "helm: PEPTIDE1{A.G}$$$$V2.0\n" in out
+        assert (
+            "InChI=1S/C5H10N2O3/c1-3(6)5(10)7-2-4(8)9/"
+            "h3H,2,6H2,1H3,(H,7,10)(H,8,9)/t3-/m0/s1\n"
+        ) in out
+        assert "CXISPYVYMQWFLE-VKHMYHEASA-N\n" in out
+
+        code, out, err = invoke(
+            "identity", "-i", "polymer[PE](n=2,head=H,tail=H){CH_2-CH_2}",
+            "--expand")
+        assert code == 0, err
+        assert "InChI=1S/C4H10/c1-3-4-2/h3-4H2,1-2H3\n" in out
+        assert "IJDNQMDRQITEOD-UHFFFAOYSA-N\n" in out
+    finally:
+        inchi.set_engine(previous)
+
+
+def test_identity_without_engine_prints_engine_error_for_expand():
+    if _engine_extra_installed():
+        pytest.skip("an InChI engine extra is installed (inchi posture job)")
+    from asciichem import inchi
+    previous = inchi.get_engine()
+    inchi.set_engine(None)
+    try:
+        code, _, err = invoke("identity", "-i",
+                              "peptide(direction=N->C){Ala-Gly}", "--expand")
+        assert code == 5
+        assert err.startswith("Identity error: ")
+    finally:
+        inchi.set_engine(previous)
 
 
 def test_identity_derives_and_prints_the_inchi():

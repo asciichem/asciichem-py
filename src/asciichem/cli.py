@@ -46,8 +46,9 @@ COMMANDS = [
     ("cite", "Resolve a substance and emit a dataset-type Relaton "
              "bibitem (XML)"),
     ("convert", f"Convert INPUT to FORMAT ({CONVERT_FORMATS})"),
-    ("identity", "Derive InChI/InChIKey locally from the structure "
-                 "(offline; requires an InChI engine)"),
+    ("identity", "Derive InChI/InChIKey locally from the structure, or "
+                 "a sequence identity for biologics (offline; InChI "
+                 "requires an engine)"),
     ("lint", "Run chemistry checks; exit 1 on error, 0 if clean"),
     ("mass", "Molar mass and exact (monoisotopic, isotope-aware) mass"),
     ("oxidation", "Assign oxidation states from standard rules and "
@@ -142,6 +143,9 @@ def _build_parser() -> argparse.ArgumentParser:
     identity.add_argument("--engine-bin", dest="engine_bin",
                           help="Path to the inchi-1 binary (not supported: "
                                "the Python engine derives in-process)")
+    identity.add_argument("--expand", action="store_true",
+                          help="Expand a polymer, peptide, or nucleic acid "
+                               "to a structure and derive InChI/InChIKey")
 
     lint = subparsers.add_parser("lint", help=_COMMAND_HELP["lint"],
                                  description=_COMMAND_HELP["lint"])
@@ -568,8 +572,25 @@ def _cmd_identity(args, out, err) -> None:
             raise
     try:
         records = _ingest(source, args.from_grammar)
+        biologic = None
         for formula in records:
-            _reject_not_inchi_able(formula)
+            biologic = next(
+                (node for node in formula.nodes
+                 if inchi.not_inchi_able_kind(node)),
+                biologic)
+            if biologic is not None:
+                break
+        if biologic is not None:
+            derived = inchi.identity_for(biologic, engine=_cli_engine(inchi),
+                                         expand=args.expand)
+            _emit(out, f"sequence-sha256: {derived.sequence_sha256}")
+            if derived.helm:
+                _emit(out, f"helm: {derived.helm}")
+            if derived.inchi:
+                _emit(out, derived.inchi)
+                if derived.inchikey:
+                    _emit(out, derived.inchikey)
+            return
         molecules = []
         for formula in records:
             molecules.extend(_molecules_in(formula))
@@ -580,19 +601,10 @@ def _cmd_identity(args, out, err) -> None:
         derived = inchi.identity_for(molecules[0], engine=_cli_engine(inchi))
     except AsciiChemError as exc:
         raise _failure(5, "Identity error: ", exc) from exc
-    _emit(out, derived.inchi)
+    if derived.inchi is not None:
+        _emit(out, derived.inchi)
     if derived.inchikey:
         _emit(out, derived.inchikey)
-
-
-def _reject_not_inchi_able(formula: Formula) -> None:
-    """Polymers, peptides, and nucleic acids have no InChI form; say so
-    by name instead of the generic "needs exactly one molecule"."""
-    from . import inchi
-    for node in formula.nodes:
-        kind = inchi.not_inchi_able_kind(node)
-        if kind:
-            raise AsciiChemError(f"not InChI-able: {kind}")
 
 
 # -- resolve / cite ------------------------------------------------------
