@@ -38,6 +38,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
+      # Python 3.16 removed Py_FileSystemDefaultEncoding, which cffi 2.1.1
+      # (a leptris dependency) still references. The fix is on cffi main
+      # (python-cffi/cffi#287); pin a main commit for the 3.16-dev canary
+      # until a cffi release carries it, so the canary still runs the
+      # suite against our code.
+      - name: Install cffi from main for Python 3.16-dev
+        if: matrix.python == '3.16-dev'
+        run: pip install "cffi @ git+https://github.com/python-cffi/cffi.git@809c8648bdc540a5312e70e9b3364961ac802938"
       - run: pip install -e ".[dev]"
       - run: python -m pytest -q
 
