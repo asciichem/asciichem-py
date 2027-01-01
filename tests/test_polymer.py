@@ -426,17 +426,29 @@ def test_does_not_run_element_or_valence_checks_inside_repeat_units():
 
 # -- identity posture ----------------------------------------------------------
 
-def test_rejects_inchi_derivation_for_a_polymer_by_name():
-    node = polymer("polymer[PE](n=unknown){CH_2-CH_2}")
-    with pytest.raises(AsciiChemError, match="not InChI-able: polymer"):
-        identity_for(node)
+def test_returns_a_sequence_level_identity_without_helm_for_a_polymer():
+    node = polymer("polymer[PE](n=10){CH_2-CH_2}")
+    identity = identity_for(node)
+    assert identity.sequence_sha256 == \
+        "61d136f2323796a6ce9e88803f48b2a42ad792f8e429feac91a7027300f885c6"
+    assert identity.helm is None
+    assert identity.inchi is None
 
 
-def test_rejects_inchi_derivation_even_when_no_engine_is_configured():
+def test_sequence_identity_works_without_a_configured_engine():
     previous = get_engine()
     set_engine(None)
     try:
-        with pytest.raises(AsciiChemError, match="not InChI-able: polymer"):
-            identity_for(polymer("polymer[PE](n=10){CH_2-CH_2}"))
+        identity = identity_for(polymer("polymer[PE](n=unknown){CH_2-CH_2}"))
+        assert len(identity.sequence_sha256) == 64
+        assert identity.helm is None
     finally:
         set_engine(previous)
+
+
+def test_engine_identity_still_rejects_a_biologic_node_by_name():
+    from asciichem.inchi import RdkitEngine
+
+    node = polymer("polymer[PE](n=10){CH_2-CH_2}")
+    with pytest.raises(AsciiChemError, match="not InChI-able: polymer"):
+        RdkitEngine().identity(node)

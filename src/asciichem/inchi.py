@@ -14,6 +14,7 @@ fallback.
 """
 from __future__ import annotations
 
+import hashlib
 from typing import Optional
 
 from .model import (AsciiChemError, Molecule, NucleicAcid, Peptide,
@@ -57,16 +58,32 @@ def reject_not_inchi_able(node) -> None:
 
 
 class Identity:
-    def __init__(self, inchi: str, inchikey: Optional[str] = None):
+    """Derived identity of a structure: the standard InChI string and
+    its InChIKey. Biologic nodes (polymer, peptide, nucleic-acid)
+    carry a sequence-level identity instead (asciichem-ruby#373): the
+    SHA-256 of the canonical text (`sequence_sha256`) and, where the
+    HELM exchange edge can express the node, the canonical HELM
+    string (`helm`). With expansion opted in, the expanded structure's
+    InChI/InChIKey are also populated."""
+
+    def __init__(self, inchi: Optional[str] = None,
+                 inchikey: Optional[str] = None,
+                 sequence_sha256: Optional[str] = None,
+                 helm: Optional[str] = None):
         self.inchi = inchi
         self.inchikey = inchikey
+        self.sequence_sha256 = sequence_sha256
+        self.helm = helm
 
     def __eq__(self, other):
         return (isinstance(other, Identity) and
-                self.inchi == other.inchi and self.inchikey == other.inchikey)
+                self.inchi == other.inchi and self.inchikey == other.inchikey and
+                self.sequence_sha256 == other.sequence_sha256 and
+                self.helm == other.helm)
 
     def __repr__(self):
-        return f"Identity(inchi={self.inchi!r}, inchikey={self.inchikey!r})"
+        return (f"Identity(inchi={self.inchi!r}, inchikey={self.inchikey!r}, "
+                f"sequence_sha256={self.sequence_sha256!r}, helm={self.helm!r})")
 
 
 _engine = None
@@ -81,12 +98,48 @@ def get_engine():
     return _engine
 
 
-def identity_for(molecule: Molecule, engine=None) -> Identity:
-    reject_not_inchi_able(molecule)
+def identity_for(node, engine=None, expand: bool = False) -> Identity:
+    """Derives the identity of one structure. Molecules derive
+    InChI/InChIKey through the configured engine (falling back to the
+    engine passed in; raises EngineMissingError when neither exists).
+    Biologic nodes return a sequence-level identity: the SHA-256 of the
+    canonical text (`sequence_sha256`) plus `helm` for peptides and
+    nucleic acids. With `expand=True`, the node is first expanded to a
+    discrete molecule (biologic_expansion) and its InChI/InChIKey are
+    added to the identity."""
+    kind = not_inchi_able_kind(node)
+    if kind:
+        return biologic_identity(node, engine=engine, expand=expand)
+
     chosen = engine if engine is not None else _engine
     if chosen is None:
         raise EngineMissingError(f"no InChI engine configured - {INSTALL_GUIDE}")
-    return chosen.identity(molecule)
+    return chosen.identity(node)
+
+
+def biologic_identity(node, engine=None, expand: bool = False) -> Identity:
+    """The sequence-level identity of a biologic node (polymer,
+    peptide, or nucleic-acid): `sequence_sha256` is the SHA-256 of the
+    node's canonical Text form, and `helm` is the canonical HELM for
+    peptides and nucleic acids (None for a polymer). Works without an
+    InChI engine; with `expand=True` the node is expanded to a
+    discrete molecule and InChI/InChIKey are derived through the
+    engine."""
+    from .text import render
+    canonical = render(node)
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    helm_text: Optional[str] = None
+    if isinstance(node, (Peptide, NucleicAcid)):
+        from .helm import write as write_helm
+        helm_text = write_helm(node)
+    if not expand:
+        return Identity(sequence_sha256=digest, helm=helm_text)
+
+    from .biologic_expansion import expand as expand_biologic
+    molecule = expand_biologic(node)
+    derived = identity_for(molecule, engine=engine)
+    return Identity(inchi=derived.inchi, inchikey=derived.inchikey,
+                    sequence_sha256=digest, helm=helm_text)
 
 
 def identity_of_molfile_for(molfile: str, engine=None) -> Identity:

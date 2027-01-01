@@ -83,11 +83,58 @@ def test_normalises_whitespace_around_separators():
     assert [residue.code for residue in node.residues] == ["His", "Ser", "Gln"]
 
 
+def test_accepts_one_letter_residue_codes_and_maps_them_to_three_letter_codes():
+    node = peptide("peptide(direction=N->C){H-S-Q-G}")
+    assert [residue.code for residue in node.residues] == \
+        ["His", "Ser", "Gln", "Gly"]
+    assert [residue.modification for residue in node.residues] == \
+        [None, None, None, None]
+
+
+def test_maps_all_22_one_letter_codes_including_sec_and_pyl():
+    source = "peptide{A-R-N-D-C-Q-E-G-H-I-L-K-M-F-P-S-T-W-Y-V-U-O}"
+    expected = ["Ala", "Arg", "Asn", "Asp", "Cys", "Gln", "Glu", "Gly",
+                "His", "Ile", "Leu", "Lys", "Met", "Phe", "Pro", "Ser",
+                "Thr", "Trp", "Tyr", "Val", "Sec", "Pyl"]
+    node = peptide(source)
+    assert [residue.code for residue in node.residues] == expected
+
+
+def test_supports_prefix_and_suffix_modifiers_on_one_letter_residues():
+    node = peptide("peptide(direction=N->C){D-Ala-Ac-G-S-NH2-A-U}")
+    assert [residue.code for residue in node.residues] == \
+        ["Ala", "Gly", "Ser", "Ala", "Sec"]
+    assert [residue.modification for residue in node.residues] == \
+        ["D", "Ac", "NH2", None, None]
+
+
+def test_resolves_d_and_l_as_residues_before_one_letter_tokens():
+    node = peptide("peptide(direction=N->C){D-Ala-G}")
+    assert [(residue.code, residue.modification)
+            for residue in node.residues] == [("Ala", "D"), ("Gly", None)]
+
+    node = peptide("peptide(direction=N->C){D-A-G}")
+    assert [residue.code for residue in node.residues] == ["Asp", "Ala", "Gly"]
+
+    node = peptide("peptide(direction=N->C){A-D}")
+    assert [residue.code for residue in node.residues] == ["Ala", "Asp"]
+
+    node = peptide("peptide(direction=N->C){L}")
+    assert [residue.code for residue in node.residues] == ["Leu"]
+
+
+def test_canonicalises_one_letter_residue_input_to_three_letter_text():
+    assert render(parse_text("peptide{A-G}")) == "peptide(direction=N->C){Ala-Gly}"
+
+
 # -- validation -------------------------------------------------------------
 
 def test_rejects_an_unknown_residue_token_naming_the_token():
     with pytest.raises(ParseError, match='unknown peptide residue "Xyz"'):
         parse_text("peptide(direction=N->C){His-Xyz-Gln}")
+    with pytest.raises(ParseError,
+                       match=r'unknown peptide residue "B".*one-letter code'):
+        parse_text("peptide(direction=N->C){A-B-G}")
 
 
 def test_rejects_lowercase_residue_codes():
@@ -129,8 +176,8 @@ def test_rejects_a_suffix_modifier_with_no_preceding_residue():
 
 
 def test_rejects_a_prefix_modifier_with_no_residue():
-    with pytest.raises(ParseError, match='modifier "D" has no residue'):
-        parse_text("peptide(direction=N->C){Ala-D}")
+    with pytest.raises(ParseError, match='modifier "Ac" has no residue'):
+        parse_text("peptide(direction=N->C){Ala-Ac}")
 
 
 def test_rejects_stacking_two_prefix_modifiers_on_one_residue():
@@ -305,7 +352,19 @@ def test_does_not_crash_other_checks_on_a_peptide_node():
 
 # -- identity posture ----------------------------------------------------------
 
-def test_rejects_inchi_derivation_for_a_peptide_by_name():
+def test_returns_a_sequence_level_identity_with_the_canonical_helm():
+    node = peptide("peptide(direction=N->C){Ala-Gly}")
+    identity = identity_for(node)
+    assert identity.sequence_sha256 == \
+        "52fd2646260d209599bc94ac74603595599a3ce08b3a925f7a3efc190a3ea7ed"
+    assert identity.helm == "PEPTIDE1{A.G}$$$$V2.0"
+    assert identity.inchi is None
+    assert identity.inchikey is None
+
+
+def test_engine_identity_still_rejects_a_biologic_node_by_name():
+    from asciichem.inchi import RdkitEngine
+
     node = peptide("peptide(direction=N->C){Ala-Gly}")
     with pytest.raises(AsciiChemError, match="not InChI-able: peptide"):
-        identity_for(node)
+        RdkitEngine().identity(node)
