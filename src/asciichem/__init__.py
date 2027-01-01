@@ -33,7 +33,7 @@ from .quantities import (CompositionResult, CompositionRow, MassResult,
                          oxidation, species_composition)
 from .xyz import parse_xyz, write_xyz
 
-__version__ = "1.2.20.8"
+__version__ = "1.2.20.9"
 __all__ = ["parse_text", "from_model_json", "to_model_json", "to_wire",
            "substance_from_wire", "substance_to_wire",
            "render_mathml", "render_html", "render_latex",
