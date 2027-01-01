@@ -413,8 +413,11 @@ def _validate_smiles_atom(node: Atom) -> None:
             "cannot expand polymer: formula-compressed atom "
             f"{node.element}_{node.subscript} does not define a unique "
             "structure")
-    unsupported = (node.isotope, node.charge, node.oxidation_state,
-                   node.lone_pairs, node.radical_electrons, node.aromatic)
+    unsupported = (node.isotope, node.atomic_number, node.superscript,
+                   node.charge, node.oxidation_state, node.lone_pairs,
+                   node.radical_electrons, node.ring_closures, node.aromatic,
+                   node.hydrogens, node.atom_parity, node.chirality,
+                   node.atom_map)
     if any(value is not None and value is not False for value in unsupported):
         raise AsciiChemError(
             f"cannot expand polymer: annotated atom {node.element} is not "

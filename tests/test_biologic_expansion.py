@@ -186,6 +186,26 @@ def test_rejects_formula_compressed_repeat_unit_atoms():
         expand_source("polymer[PS](n=2){CH_2-CH(C_6H_5)}")
 
 
+def test_rejects_annotated_repeat_unit_atoms_such_as_ring_closures():
+    with pytest.raises(AsciiChemError, match="annotated atom C"):
+        expand_source("polymer[CP](n=2){C1-C-C1}")
+
+
+@pytest.mark.parametrize("atom", [
+    Atom("C", isotope="14"),
+    Atom("C", atomic_number="6"),
+    Atom("C", superscript="+"),
+    Atom("C", hydrogens=4),
+    Atom("C", atom_map="1"),
+    Atom("C", chirality="TH1"),
+    Atom("C", atom_parity="odd"),
+])
+def test_rejects_every_annotated_repeat_unit_atom_field(atom):
+    with pytest.raises(AsciiChemError, match="annotated atom C"):
+        expand(Polymer(params={"n": "2"}, blocks=[PolymerBlock(
+            nodes=[atom])]))
+
+
 def test_rejects_an_n_beyond_the_atom_cap():
     with pytest.raises(AsciiChemError, match="exceeds the atom cap"):
         expand_source("polymer[PE](n=1000){CH_2-CH_2}")

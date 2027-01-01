@@ -46,9 +46,9 @@ BRACKET_MODIFICATION_PATTERN = re.compile(
 _NAME_PATTERN = re.compile(r"\A([A-Za-z][A-Za-z0-9]*)\{")
 _D_RESIDUE_PATTERN = re.compile(r"\A\[d([A-Z])\]\Z")
 _NUCLEIC_MONOMER_PATTERN = re.compile(
-    r"\A([dR])\(([ACGTU])(?:\(([^()\s.]+)\))?\)P?\Z")
+    r"\A([dR])\(([ACGTU])(?:\(([^()]+)\))?\)P?\Z")
 _BARE_BASE_PATTERN = re.compile(
-    r"\A([ACGTU])(?:\(([^()\s.]+)\))?\Z")
+    r"\A([ACGTU])(?:\(([^()]+)\))?\Z")
 
 
 def parse(source) -> Formula:
@@ -283,6 +283,11 @@ def _parse_nucleic_monomer(kind: str, token: str, offset: int) -> NucleicBase:
 
 def _nucleic_base(kind: str, letter: str, modification, token: str,
                   offset: int) -> NucleicBase:
+    if modification is not None and re.search(r"\s", modification):
+        _raise_parse_error(
+            f"HELM {kind}1 base modification "
+            f"{ruby_inspect(modification)} must not contain whitespace",
+            offset)
     allowed = NucleicAcid.BASES[kind]
     if letter not in allowed:
         if letter == NucleicAcid.OTHER_BASE[kind]:
